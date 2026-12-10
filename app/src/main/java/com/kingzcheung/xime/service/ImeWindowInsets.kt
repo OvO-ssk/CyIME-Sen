@@ -45,11 +45,9 @@ internal class ImeNavigationUnderlay : android.graphics.drawable.Drawable() {
     }
 
     override fun draw(canvas: android.graphics.Canvas) {
-        if (coverTop && card == null) {
-            // 面板开着时还没量到卡片：整窗先铺上，别在长高的那一帧露出宿主应用。
-            canvas.drawRect(bounds.left.toFloat(), bounds.top.toFloat(), bounds.right.toFloat(), bounds.bottom.toFloat(), paint)
-            return
-        }
+        // 没量到卡片就什么都不铺。这里原来有一句「面板开着先整窗铺上」，但剪贴板展开时窗口就是全屏高，
+        // bounds 等于整屏 —— 面板只占下半截、上半截本该透出宿主应用，整窗铺就成了满屏一块色
+        // （浅色主题白、深色主题黑，用户 12-11 截图）。宁可空一帧，也不能整屏涂死。
         val area = card ?: return
         if (coverTop && area.bottom > bounds.top) {
             // 卡片底边封顶：面板自己的卡片压在它上面，铺多出来的高度不会盖到卡片以下的圆角。

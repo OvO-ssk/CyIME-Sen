@@ -397,16 +397,20 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     /**
      * 面板自己画实心底时，窗口才值得在它背后铺一块同色。
      *
-     * 玻璃下的剪贴板面板是**半透明**的（[com.kingzcheung.xime.ui.keyboard.keyboardPanelBackground] 走玻璃那一层，
-     * 靠窗口透明 + 模糊透出宿主），窗口底下铺一块实心键盘底色就等于把玻璃换成一块石板：深色主题整片漆黑、
-     * 浅色主题整片白（用户 12-11 卸载重装后默认开着玻璃，剪贴板一展开就这样，纯色主题全中，图片/渐变主题正常）。
-     * 分词面板不走这条路：它自己用 [com.kingzcheung.xime.ui.keyboard.solidPanelBackground] 画了实心底，玻璃下也不透明。
+     * **剪贴板面板一律不铺。** 展开面板时输入法窗口是 edge-to-edge 全屏高（[WindowCompat.setDecorFitsSystemWindows] false），
+     * 窗口兜底 drawable 的 bounds 就是整屏，而面板只占下半屏（47%/80%），上半屏本该透出宿主应用。
+     * 在它背后铺一块不透明键盘底色 → 这段就变成满屏一块色：浅色主题整片白、深色主题整篇黑（用户 12-11 两张截图），
+     * 玻璃开着时因为面板半透明本就不铺，所以看着正常 —— 现象就跟着玻璃开关走。
+     * 面板自己是按实际高度画的（[com.kingzcheung.xime.ui.keyboard.keyboardPanelBackground]），足够了；
+     * 展开途中的黑帧由「窗口一次到终点 + 动画在已长好的窗口里走」解决，不靠窗口铺色（见 clipboard 展开那段）。
+     *
+     * 分词面板仍铺：它自己用 [com.kingzcheung.xime.ui.keyboard.solidPanelBackground] 画实心底、几乎占满整块键盘区。
      */
     private fun panelPaintsSolid(themeId: String, clipboardBoard: Boolean): Boolean {
         val bgType = com.kingzcheung.xime.ui.theme.KeyboardThemes.getRenderingScheme(themeId).keyboardBackground?.type
         if (bgType == "gradient" || bgType == "image") return false
-        if (!clipboardBoard) return true
-        return !com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.read(this, isDarkTheme()).frostedGlass.enabled
+        if (clipboardBoard) return false
+        return true
     }
 
     private fun floatingMinimumBottomDp() = imeBottomSpaceDp(floatingMinimumInsetPxState.value, resources.displayMetrics.density)
