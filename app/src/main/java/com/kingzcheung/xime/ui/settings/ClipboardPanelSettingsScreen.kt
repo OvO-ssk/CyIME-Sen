@@ -199,7 +199,7 @@ private fun ClipboardLookSettings(onNavigateToGroups: () -> Unit) {
             subtitle = "分类和自建分组",
             onClick = onNavigateToGroups,
             showArrow = true,
-            status = groups.groups.size.takeIf { it > 0 }?.let { "$it 个" },
+            status = groups.ownGroups.size.takeIf { it > 0 }?.let { "$it 个" },
         )
     })
 }

@@ -36,6 +36,12 @@ data class ClipboardGroupState(
     /** 只在收藏里出现的记录（主页已经删掉、或是在收藏里新建的）。 */
     fun isHomeHidden(key: String): Boolean = key in homeHidden
 
+    /**
+     * 用户自己建的分组，不含内置的「收藏」（用户 12-10）：收藏和自带分类一样是内置的，
+     * 设置页「剪贴板分组」后面那个「N 个」、记录菜单里的「放入分组」都只算这些。
+     */
+    val ownGroups: List<ClipboardGroup> get() = groups.filterNot { it.name == CLIPBOARD_FAVORITE_GROUP }
+
     fun withGroup(group: ClipboardGroup) = copy(groups = groups + group)
     fun renamed(id: String, name: String) = copy(groups = groups.map { if (it.id == id) it.copy(name = name) else it })
     /** The records stay in the clipboard (in 全部); only the group goes. */

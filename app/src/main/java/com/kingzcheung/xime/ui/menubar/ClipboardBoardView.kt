@@ -530,6 +530,9 @@ internal fun ClipboardBoardView(
     var itemMenu by remember { mutableStateOf<ClipboardItemMenuAnchor?>(null) }
     // The 分组 choice opened from a record's menu, in the same place.
     var groupMenu by remember { mutableStateOf<ClipboardItemMenuAnchor?>(null) }
+    // 多选时「分组」键把所选一起放进分组：锚点跟着那颗键走（用户 12-10）。
+    var batchGroupAnchor by remember { mutableStateOf<ClipboardMenuAnchor?>(null) }
+    val batchGroupBounds = remember { arrayOf(Rect.Zero) }
     // Physical-keyboard focus inside an open record menu or confirmation, and its entries.
     var menuFocus by remember { mutableStateOf(0) }
     val keyboardMenuEntries = remember { arrayOf<List<com.kingzcheung.xime.ui.common.CompactActionMenuEntry>>(emptyList()) }
@@ -864,6 +867,24 @@ internal fun ClipboardBoardView(
                             .testTag("clipboard-selected-count"))
                     Spacer(Modifier.weight(1f))
                     val unpin = selected.isNotEmpty() && selected.all { it in pins }
+                    // 批量收藏 / 放入分组 / 固定，三键并排，固定仍在最右（用户 12-10）。
+                    if (favoriteGroupId != null) {
+                        val allFavorite = selected.isNotEmpty() && selected.all { groups.members[it] == favoriteGroupId }
+                        CompactClipboardAction(Icons.Default.Star,
+                            if (allFavorite) "取消收藏所选" else "收藏所选", {
+                            selected.forEach { onToggleFavorite(it, !allFavorite) }
+                            selecting = false
+                            selected = emptySet()
+                        }, "clipboard-favorite", enabled = selected.isNotEmpty(),
+                            label = if (compactControls) null else if (allFavorite) "取消收藏" else "收藏")
+                    }
+                    if (onManageGroups != null || groups.ownGroups.isNotEmpty()) {
+                        CompactClipboardAction(Icons.Default.Folder, "把所选放入分组", {
+                            batchGroupAnchor = menuPosition(batchGroupBounds[0], false)
+                        }, "clipboard-batch-group", enabled = selected.isNotEmpty(),
+                            label = if (compactControls) null else "分组",
+                            modifier = Modifier.onGloballyPositioned { batchGroupBounds[0] = it.boundsInRoot() })
+                    }
                     CompactClipboardAction(if (unpin) Icons.Default.LockOpen else Icons.Default.PushPin,
                         if (unpin) "取消固定所选" else "固定所选", {
                         onPinsChange(if (unpin) pins - selected else pins + selected)
@@ -1453,7 +1474,8 @@ internal fun ClipboardBoardView(
             val key = anchor.card.key
             val current = groups.groupOf(key)?.id
             val actions = buildList {
-                groups.groups.forEach { group ->
+                // 「收藏」是内置分组，和自带分类一样不进「放入分组」（用户 12-10）：收藏走⭐/右滑。
+                groups.ownGroups.forEach { group ->
                     add(LongPressMenuEntry(if (group.id == current) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
                         group.name, tag = "clipboard-group:${group.id}") { assignGroup(setOf(key), group.id) })
                 }
@@ -1462,7 +1484,7 @@ internal fun ClipboardBoardView(
                 })
                 onManageGroups?.let { manage ->
                     // No group yet: the group made on the settings page takes this record (tablet 11-05).
-                    val creating = groups.groups.isEmpty()
+                    val creating = groups.ownGroups.isEmpty()
                     add(LongPressMenuEntry(if (creating) Icons.Default.Add else Icons.Default.Settings,
                         if (creating) "新建分组" else "管理分组", tag = "clipboard-group-manage") {
                         manage(key.takeIf { creating })
@@ -1473,6 +1495,40 @@ internal fun ClipboardBoardView(
             LongPressMenuOverlay(anchor.position.bounds, anchor.position.occupied,
                 onDismiss = { groupMenu = null }, menuItems = actions, title = "放入分组",
                 highlightCorner = anchor.position.corner, tag = "clipboard-group-menu",
+                focusedIndex = menuFocus.takeIf { keyboard?.active == true })
+        }
+        // 多选时「分组」键：同一套「放入分组」，只是把所选的全部一起放进去（用户 12-10）。
+        batchGroupAnchor?.let { anchor ->
+            val keys = selected
+            val actions = buildList {
+                groups.ownGroups.forEach { group ->
+                    add(LongPressMenuEntry(
+                        if (keys.isNotEmpty() && keys.all { groups.members[it] == group.id }) Icons.Default.CheckCircle
+                        else Icons.Default.RadioButtonUnchecked,
+                        group.name, tag = "clipboard-group:${group.id}") {
+                        assignGroup(keys, group.id)
+                        batchGroupAnchor = null; selecting = false; selected = emptySet()
+                    })
+                }
+                if (keys.any { it in groups.members }) add(LongPressMenuEntry(Icons.Default.Close, "移出分组",
+                    tag = "clipboard-group-leave") {
+                    assignGroup(keys, null)
+                    batchGroupAnchor = null; selecting = false; selected = emptySet()
+                })
+                onManageGroups?.let { manage ->
+                    val creating = groups.ownGroups.isEmpty()
+                    add(LongPressMenuEntry(if (creating) Icons.Default.Add else Icons.Default.Settings,
+                        if (creating) "新建分组" else "管理分组", tag = "clipboard-group-manage") {
+                        // 新建的分组要给一批记录用：先建好，回来再点一次「分组」。
+                        batchGroupAnchor = null
+                        manage(null)
+                    })
+                }
+            }
+            keyboardMenuEntries[0] = actions
+            LongPressMenuOverlay(anchor.bounds, anchor.occupied,
+                onDismiss = { batchGroupAnchor = null }, menuItems = actions, title = "放入分组",
+                highlightCorner = anchor.corner, tag = "clipboard-group-menu",
                 focusedIndex = menuFocus.takeIf { keyboard?.active == true })
         }
         if (menu) {
