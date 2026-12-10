@@ -394,10 +394,19 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     /** 剪贴板、分词面板打开中：窗口底色整窗铺面板实心色（见 [ImeNavigationUnderlay.coverTop]）。 */
     private var clipboardPanelCoversWindow = false
 
-    /** 面板自己画实心底的条件，与 [com.kingzcheung.xime.ui.keyboard.solidPanelBackground] 同源。 */
-    private fun panelPaintsSolid(themeId: String): Boolean {
+    /**
+     * 面板自己画实心底时，窗口才值得在它背后铺一块同色。
+     *
+     * 玻璃下的剪贴板面板是**半透明**的（[com.kingzcheung.xime.ui.keyboard.keyboardPanelBackground] 走玻璃那一层，
+     * 靠窗口透明 + 模糊透出宿主），窗口底下铺一块实心键盘底色就等于把玻璃换成一块石板：深色主题整片漆黑、
+     * 浅色主题整片白（用户 12-11 卸载重装后默认开着玻璃，剪贴板一展开就这样，纯色主题全中，图片/渐变主题正常）。
+     * 分词面板不走这条路：它自己用 [com.kingzcheung.xime.ui.keyboard.solidPanelBackground] 画了实心底，玻璃下也不透明。
+     */
+    private fun panelPaintsSolid(themeId: String, clipboardBoard: Boolean): Boolean {
         val bgType = com.kingzcheung.xime.ui.theme.KeyboardThemes.getRenderingScheme(themeId).keyboardBackground?.type
-        return bgType != "gradient" && bgType != "image"
+        if (bgType == "gradient" || bgType == "image") return false
+        if (!clipboardBoard) return true
+        return !com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.read(this, isDarkTheme()).frostedGlass.enabled
     }
 
     private fun floatingMinimumBottomDp() = imeBottomSpaceDp(floatingMinimumInsetPxState.value, resources.displayMetrics.density)
@@ -2584,8 +2593,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 val clipboardPanelOpen = clipboardPanelCanExpand(page, state.showKeyboardResize, state.isCompact)
                 // 面板打开期间整窗铺面板底色（用户 12-10 选 B：实心色铺满）。窗口高度逐帧跟着面板走，
                 // 系统先把窗口长高、Compose 下一帧才画满，中间那一两帧空出来的上半截会露出宿主应用
-                // （深色主题下就是闪一下黑）。只在面板开着时铺，关掉立刻还原透明，窄键盘两侧照旧不挡应用。
-                val coverWindow = clipboardPanelOpen && panelPaintsSolid(state.themeId)
+                // （深色主题下就是闪一下黑）。只在面板开着、且面板自己是不透明的时候铺；关掉立刻还原透明，
+                // 玻璃下的剪贴板面板半透明，不能铺（否则整片黑/白，用户 12-11），窄键盘两侧照旧不挡应用。
+                val clipboardBoardPanel = (page as? KeyboardPage.Overlay)?.route is OverlayRoute.Clipboard
+                val coverWindow = clipboardPanelOpen && panelPaintsSolid(state.themeId, clipboardBoardPanel)
                 androidx.compose.runtime.SideEffect {
                     if (coverWindow != clipboardPanelCoversWindow) {
                         clipboardPanelCoversWindow = coverWindow
@@ -5199,8 +5210,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             }
             val rounded = SettingsPreferences.roundedKeyboardBottom(this)
             val transparentCorners = rounded && !systemButtonsVisible
-            // 面板打开且面板自己是实心底（玻璃+纯色主题）时，整窗铺面板底色，补上窗口先长高那一两帧的空档。
-            val panelCoversWindow = clipboardPanelCoversWindow && panelPaintsSolid(state.themeId)
+            // 面板打开且面板自己是实心底时，整窗铺面板底色，补上窗口先长高那一两帧的空档。
+            // 这里不再复查主题：上不上铺由 composition 里的 panelPaintsSolid 一次算好（还要看面板种类和玻璃开关）。
+            val panelCoversWindow = clipboardPanelCoversWindow
             window.window?.let { win ->
                 if (state.isCompact || state.voiceCollapsed) {
                     // 硬件键盘候选栏模式：窗口透明
