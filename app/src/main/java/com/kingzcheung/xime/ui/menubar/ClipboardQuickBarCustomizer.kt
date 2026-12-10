@@ -33,13 +33,14 @@ import com.kingzcheung.xime.ui.common.CompactActionMenu
 import com.kingzcheung.xime.ui.common.CompactActionMenuEntry
 import com.kingzcheung.xime.ui.keyboard.keyboardPanelBackground
 
-/** 「更多」菜单里的快捷条编辑：增删、替换功能条1和功能条2的按钮，保存在剪贴板偏好里。 */
+/** 「更多」菜单里的快捷条编辑：增删、替换功能条1和功能条2的按钮，保存在剪贴板偏好里。
+ *  改哪一条都立刻生效（用户 12-10：这一页不再有取消 / 保存，离开这一页就等于保存）。 */
 @Composable
 internal fun ClipboardQuickBarCustomizer(
     initialBar1: List<String>,
     initialBar2: List<String>,
     onDismiss: () -> Unit,
-    onSave: (List<String>, List<String>) -> Unit,
+    onChange: (List<String>, List<String>) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     if (LocalOnBackPressedDispatcherOwner.current != null) BackHandler(onBack = onDismiss)
@@ -51,6 +52,7 @@ internal fun ClipboardQuickBarCustomizer(
     fun current(bar: Int): List<String> = if (bar == 1) bar1 else bar2
     fun update(bar: Int, ids: List<String>) {
         if (bar == 1) bar1 = ids else bar2 = ids
+        onChange(bar1, bar2)
     }
 
     @Composable
@@ -81,18 +83,10 @@ internal fun ClipboardQuickBarCustomizer(
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 10.dp)
             .clickable(onClick = {})) {
             Text("自定义快捷条", color = colors.onSurface, fontSize = 17.sp)
-            Text("点按钮右侧的「更改」替换功能，「删除」移除，或「添加按钮」补进来。",
+            Text("点按钮右侧的「更改」替换功能，「删除」移除，或「添加按钮」补进来；改完直接生效，返回即关闭。",
                 color = colors.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
             BarSection("功能条1（底部）", 1, bar1)
             BarSection("功能条2（单条展开）", 2, bar2)
-            Row(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-                Text("取消", color = colors.onSurfaceVariant, fontSize = 14.sp,
-                    modifier = Modifier.weight(1f).clickable(onClick = onDismiss)
-                        .padding(vertical = 10.dp))
-                Text("保存", color = colors.primary, fontSize = 14.sp,
-                    modifier = Modifier.weight(1f).clickable { onSave(bar1, bar2) }
-                        .padding(vertical = 10.dp))
-            }
         }
     }
 

@@ -1595,12 +1595,10 @@ internal fun ClipboardBoardView(
         }
         if (customizing) {
             menu = false
+            // 这一页没有取消 / 保存：每改一条就写一次偏好，返回（或点空白处）就是收起来。
             ClipboardQuickBarCustomizer(bar1Actions, bar2Actions,
                 onDismiss = { customizing = false },
-                onSave = { b1, b2 ->
-                    onQuickBarsSaved?.invoke(b1, b2)
-                    customizing = false
-                })
+                onChange = { b1, b2 -> onQuickBarsSaved?.invoke(b1, b2) })
         }
     }
 }

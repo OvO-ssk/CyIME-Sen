@@ -2014,8 +2014,14 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     /** 剪贴板长按「翻译」：打开 AI 改写，原文是这条记录，自动翻译；点译文插到光标处。 */
     internal fun translateClipboardText(text: String) {
-        val pluginId = clipboardTranslatePluginId() ?: return
         if (text.isBlank()) return
+        val pluginId = clipboardTranslatePluginId()
+        if (pluginId == null) {
+            // 没装插件时按钮也要在（用户 12-10：配置了就得显示），点了至少说清楚缺什么。
+            android.widget.Toast.makeText(this, "翻译需要先安装并启用「AI 改写」插件（设置 › 扩展）",
+                android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
         openToolPanel(pluginId, sourceText = text, startAction = "mode:translate")
     }
 

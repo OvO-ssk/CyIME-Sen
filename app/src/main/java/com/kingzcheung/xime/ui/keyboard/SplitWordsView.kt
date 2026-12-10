@@ -260,7 +260,8 @@ fun SplitWordsView(
                 }
                 SplitActionButton("复制", Icons.Default.ContentCopy, selectedText.isNotEmpty(), "复制所选",
                     tint = colors.onSurface) { onCopy?.invoke(selectedText) }
-                if (onTranslate != null) SplitActionButton("翻译", Icons.Default.Translate, selectedText.isNotEmpty(),
+                // 「翻译」只在按词分时出现（用户 12-10）：按字分是拆单个字，翻了没有意义。
+                if (!byCharacter && onTranslate != null) SplitActionButton("翻译", Icons.Default.Translate, selectedText.isNotEmpty(),
                     "翻译所选", tint = colors.onSurface) { onTranslate.invoke(selectedText) }
                 if (onSearch != null) SplitActionButton("搜索", Icons.Default.Search, selectedText.isNotEmpty(),
                     "搜索所选", tint = colors.onSurface) { onSearch.invoke(selectedText) }

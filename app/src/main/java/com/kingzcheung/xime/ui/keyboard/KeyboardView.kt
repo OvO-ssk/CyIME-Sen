@@ -3205,7 +3205,8 @@ fun KeyboardView(
                         onCollapseImages = callbacks.onCollapseClipboardImages,
                         onRecognizeDocument = { viewModel.showOverlay(OverlayRoute.Ocr) },
                         onOpenSearch = callbacks.onClipboardSearchOpen,
-                        onTranslateText = callbacks.onClipboardTranslate?.takeIf { callbacks.clipboardTranslateAvailable() },
+                        // 翻译按钮按用户配置显示（用户 12-10）：没装 AI 改写插件时也留着，点它由宿主提示怎么装。
+                        onTranslateText = callbacks.onClipboardTranslate,
                         phrases = p.route.phrases,
                     )
                     is OverlayRoute.ToolbarCustomize -> ToolbarCustomizeView(
@@ -3341,7 +3342,8 @@ fun KeyboardView(
                                 android.widget.Toast.makeText(quickContext, "已复制", android.widget.Toast.LENGTH_SHORT).show()
                             }
                         },
-                        onTranslate = callbacks.onClipboardTranslate?.takeIf { callbacks.clipboardTranslateAvailable() },
+                        // 翻译和功能条2 同一个入口；没装插件时同样点得动，由宿主提示（用户 12-10）。
+                        onTranslate = callbacks.onClipboardTranslate,
                         onSearch = { text -> if (text.isNotEmpty()) com.kingzcheung.xime.util.WebSearch.launch(quickContext, text) },
                         bottomPaddingDp = renderedBottomPaddingDp,
                         modifier = Modifier.solidPanelBackground(keyboardBgColor).then(panelMaterial)

@@ -98,10 +98,11 @@ internal object ClipboardQuickBarConfig {
         ClipboardBarAction(BAR2_COPY, "复制", Icons.Default.ContentCopy, 2),
     )
 
-    val DEFAULT_BAR1 = listOf(BAR1_LOCK, BAR1_SEARCH, BAR1_ADD, BAR1_MORE, BAR1_TOP)
+    // 默认值 = 用户 12-10 定下的那套（设置页里现在就长这样）：底部锁定、搜索、新增固定、回到顶部；
+    // 单条展开搜索、编辑、分组、翻译、置顶、分词。顺序就是他排的顺序，新装和重置都照这个来。
+    val DEFAULT_BAR1 = listOf(BAR1_LOCK, BAR1_SEARCH, BAR1_ADD, BAR1_TOP)
     val DEFAULT_BAR2 = listOf(
-        BAR2_SPLIT, BAR2_TRANSLATE, BAR2_SEARCH_TEXT, BAR2_FAVORITE, BAR2_EDIT,
-        BAR2_PIN, BAR2_SELECT, BAR2_DELETE, BAR2_GROUP, BAR2_COPY,
+        BAR2_SEARCH_TEXT, BAR2_EDIT, BAR2_GROUP, BAR2_TRANSLATE, BAR2_PIN, BAR2_SPLIT,
     )
 
     fun actionsFor(bar: Int): List<ClipboardBarAction> = ACTIONS.filter { it.bar == bar }
