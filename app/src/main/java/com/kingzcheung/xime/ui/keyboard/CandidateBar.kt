@@ -68,6 +68,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardDoubleArrowDown
@@ -226,6 +227,8 @@ data class CandidateBarCallbacks(
     /** 自动填充建议栏的「<」，见 [AutofillSuggestionBar]。 */
     val onDismissInlineSuggestions: (() -> Unit)? = null,
     val onOpenClipboard: (() -> Unit)? = null,
+    /** 剪贴板预览胶囊上的「分词」：拿刚复制的原文去打开展词页（用户 12-07）。 */
+    val onSplitClipboardText: ((String) -> Unit)? = null,
     val onClipboardImageSelect: ((com.kingzcheung.xime.clipboard.ClipboardImage) -> Unit)? = null,
     val onExpandClipboardImages: (() -> Unit)? = null,
     val onCancelInput: (() -> Unit)? = null,
@@ -687,8 +690,8 @@ fun CandidateBar(
         }
 
         if (state is CandidateBarState.ClipboardDisplay) {
-            ClipboardPreviewBar(state.candidates, protectedVisuals, callbacks, iconButtonContainer, state.image,
-                extractedCount = state.extractedCount, edgeSlot = edgeSlot, edgeCorner = edgeCorner)
+            ClipboardPreviewBar(state.candidates, protectedVisuals, callbacks, state.image,
+                extractedCount = state.extractedCount)
             return@Column
         }
         if (autofillChips.isNotEmpty()) {
@@ -1288,12 +1291,9 @@ private fun ClipboardPreviewBar(
     candidates: List<String>,
     visuals: CandidateBarVisuals,
     callbacks: CandidateBarCallbacks,
-    iconButtonContainer: Color,
     image: com.kingzcheung.xime.clipboard.ClipboardImage? = null,
     /** [candidates] 开头这几项是提取出来的链接、长数字：单独放在前面的短胶囊，后面的长胶囊放原文（用户 11-08）。 */
     extractedCount: Int = 0,
-    edgeSlot: androidx.compose.ui.unit.Dp? = null,
-    edgeCorner: androidx.compose.ui.unit.Dp? = null,
 ) {
     val previews = remember(candidates) { candidates.map { it.replace(Regex("[\\r\\n]+"), " ") } }
     // 有图片时照旧只有图片那一个胶囊。
@@ -1310,17 +1310,15 @@ private fun ClipboardPreviewBar(
     val capsuleColor = visuals.preeditBackgroundColor.takeIf { it != Color.Unspecified }
         ?: MaterialTheme.colorScheme.surfaceContainer
     val liquidEdge = com.kingzcheung.xime.ui.theme.LiquidGlass.surfacesOn()
-    val capsuleModifier = Modifier.heightIn(min = 36.dp)
+    val capsuleModifier = Modifier.heightIn(min = CLIPBOARD_CAPSULE_MIN_HEIGHT)
         .clip(CircleShape)
         .background(capsuleColor)
         // 液态玻璃：强调色描边换成按键同款细亮边。
         .then(if (liquidEdge) Modifier.liquidGlassEdge(CAPSULE_RADIUS)
             else Modifier.border(1.dp, visuals.accentColor.copy(alpha = 0.45f), CircleShape))
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        KeyboardBackButton({ callbacks.onDismissClipboardPreview?.invoke() },
-            iconButtonContainer, visuals.textColor, label = "返回工具栏",
-            slotWidth = edgeSlot, cornerRadius = edgeCorner, continuousPill = true)
-        BoxWithConstraints(Modifier.weight(1f).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+        // 左边那个「<」去掉了（用户 12-07）：返回工具栏改成胶囊最右边的 ✕。
+        BoxWithConstraints(Modifier.weight(1f).padding(start = 8.dp, end = 4.dp), contentAlignment = Alignment.Center) {
             val itemGapPx = with(density) { 16.dp.roundToPx() }
             /** 一串预览排成一行要多宽；超过 [limitPx] 或有很长的一项就按 [limitPx] 算（反正要横滑）。 */
             fun rowTextWidth(items: List<String>, limitPx: Int): Int {
@@ -1333,16 +1331,12 @@ private fun ClipboardPreviewBar(
                 }
                 return width
             }
-            // Reserve space for both icons and the scroll area's padding. Short previews
-            // size the capsule to their text; long previews keep the full scroll viewport.
-            val chromeWidth = 82.dp
+            // 胶囊一律占满整行（用户 12-07）：不再按文字宽度收窄，右边三个按钮就排在胶囊里。
             val extractedChrome = 24.dp
             val availablePx = with(density) { maxWidth.roundToPx() }
             val capsuleGapPx = if (extracted.isEmpty()) 0 else with(density) { CLIPBOARD_CAPSULE_GAP.roundToPx() }
-            val chromePx = with(density) { chromeWidth.roundToPx() }
             val extractedChromePx = with(density) { extractedChrome.roundToPx() }
-            val originalWantPx = chromePx + if (image != null) with(density) { 64.dp.roundToPx() }
-                .coerceAtMost((availablePx - chromePx).coerceAtLeast(0)) else rowTextWidth(originals, availablePx)
+            val originalWantPx = availablePx
             val extractedWantPx = if (extracted.isEmpty()) 0 else extractedChromePx + rowTextWidth(extracted, availablePx)
             val (extractedWidthPx, originalWidthPx) = clipboardCapsuleWidths(availablePx, capsuleGapPx, extractedWantPx, originalWantPx)
             Row(horizontalArrangement = Arrangement.spacedBy(CLIPBOARD_CAPSULE_GAP), verticalAlignment = Alignment.CenterVertically) {
@@ -1362,16 +1356,19 @@ private fun ClipboardPreviewBar(
                 }
                 Row(
                     capsuleModifier.width(with(density) { originalWidthPx.toDp() }).testTag("clipboard-preview-pill")
-                        .padding(start = 12.dp, end = 4.dp),
+                        .padding(start = 14.dp, end = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Default.ContentPaste, contentDescription = null,
-                        tint = visuals.textColor, modifier = Modifier.size(18.dp * LocalCandidateSizeFactor.current))
+                    // 左边那个剪贴板小图标也去掉了（用户 12-07），正文直接从胶囊左边开始。
                     if (image != null) {
                         ClipboardImagePreview(image,
                             modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
                             onPaste = { callbacks.onClipboardImageSelect?.invoke(image) })
-                    } else LazyRow(Modifier.weight(1f).padding(horizontal = 8.dp).testTag("clipboard-preview-scroll"),
+                    } else LazyRow(Modifier.weight(1f).heightIn(min = CLIPBOARD_CAPSULE_MIN_HEIGHT)
+                        .padding(end = 8.dp).testTag("clipboard-preview-scroll")
+                        // 短文字右边留出大片空白，点这块也要能粘贴（用户 12-07）：
+                        // 文字自己带 clickable 会先吃掉点按，剩下没人管的空白落到这一层。
+                        .clickable(onClickLabel = "粘贴这条", onClick = { callbacks.onCandidateSelect(splitAt) }),
                         overscrollEffect = null) {
                         itemsIndexed(originals) { index, preview ->
                             // 预览可横向滚动全部内容；换行仅在显示时折成空格，粘贴仍使用原文。
@@ -1383,31 +1380,51 @@ private fun ClipboardPreviewBar(
                                     .padding(vertical = verticalTextPadding, horizontal = if (index == 0) 0.dp else 8.dp))
                         }
                     }
-                    Box(Modifier.size(30.dp).clip(CircleShape)
-                        .then(if (image != null) Modifier.testTag("clipboard-image-more") else Modifier)
-                        .clickable {
-                            (callbacks.onOpenClipboard ?: if (image != null) callbacks.onExpandClipboardImages else null)?.invoke()
-                        },
-                        contentAlignment = Alignment.Center) {
-                        Icon(Icons.AutoMirrored.Filled.FormatListBulleted, contentDescription = "打开剪贴板",
-                            tint = visuals.accentColor, modifier = Modifier.size(22.dp * LocalCandidateSizeFactor.current))
+                    // 最右边三个按钮（用户 12-07 定的顺序）：展开剪贴板主页、分词、关闭这行。
+                    // 造型沿用这里原来那个按钮（30dp 圆、胶囊同款底），三个并排看着是一套。
+                    ClipboardPreviewAction(
+                        icon = Icons.AutoMirrored.Filled.FormatListBulleted,
+                        description = "打开剪贴板",
+                        tint = visuals.accentColor,
+                        tag = if (image != null) "clipboard-image-more" else "clipboard-preview-open",
+                    ) {
+                        (callbacks.onOpenClipboard ?: if (image != null) callbacks.onExpandClipboardImages else null)?.invoke()
                     }
+                    if (image == null) {
+                        callbacks.onSplitClipboardText?.let { split ->
+                            ClipboardPreviewAction(Icons.Default.ContentCut, "分词", visuals.accentColor,
+                                "clipboard-preview-split") { candidates.getOrNull(splitAt)?.let(split) }
+                        }
+                    }
+                    ClipboardPreviewAction(Icons.Default.Close, "关闭刚复制的内容", visuals.textColor,
+                        "clipboard-preview-close") { callbacks.onDismissClipboardPreview?.invoke() }
                 }
             }
         }
-        if (callbacks.onHideKeyboard != null) {
-            KeyboardToolbarButton(callbacks.onHideKeyboard, iconButtonContainer,
-                modifier = Modifier.testTag("toolbar-hide"), slotWidth = edgeSlot, cornerRadius = edgeCorner, continuousPill = true) {
-                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "收起键盘",
-                    tint = visuals.textColor, modifier = Modifier.size(24.dp * LocalCandidateSizeFactor.current))
-            }
-        } else {
-            Spacer(Modifier.size(edgeSlot ?: 40.dp))
-        }
+        // 这一行不再单独放收起键盘的「ˇ」（用户 12-07）：胶囊铺满整行，最右边的 ✕ 就盖在它原来的位置上。
+        // 要收键盘先点 ✕ 回工具栏，那里还有「ˇ」。
     }
 }
 
 private val CLIPBOARD_CAPSULE_GAP = 8.dp
+
+/** 胶囊和正文那层的最小高度：短文字时胶囊的空白也要能点到，所以点按区按这个高度铺满。 */
+private val CLIPBOARD_CAPSULE_MIN_HEIGHT = 36.dp
+
+/** 剪贴板预览胶囊右边的按钮：造型沿用原来那个「打开剪贴板」——30dp 圆、胶囊同款底、强调色图标。 */
+@Composable
+private fun ClipboardPreviewAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    tint: Color,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    Box(Modifier.size(30.dp).clip(CircleShape).clickable(onClickLabel = description, onClick = onClick)
+        .testTag(tag), contentAlignment = Alignment.Center) {
+        Icon(icon, description, Modifier.size(22.dp * LocalCandidateSizeFactor.current), tint = tint)
+    }
+}
 
 /** 自动填充建议那块左右各留的空，和剪贴板胶囊离两端按钮一样远。 */
 private val AUTOFILL_ROW_PADDING = 12.dp

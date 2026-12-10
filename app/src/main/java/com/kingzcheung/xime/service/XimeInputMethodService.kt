@@ -391,6 +391,14 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     private var systemButtonsVisible = false
     private var hostBottomGapPx = 0
     private val navigationUnderlay = ImeNavigationUnderlay()
+    /** 剪贴板、分词面板打开中：窗口底色整窗铺面板实心色（见 [ImeNavigationUnderlay.coverTop]）。 */
+    private var clipboardPanelCoversWindow = false
+
+    /** 面板自己画实心底的条件，与 [com.kingzcheung.xime.ui.keyboard.solidPanelBackground] 同源。 */
+    private fun panelPaintsSolid(themeId: String): Boolean {
+        val bgType = com.kingzcheung.xime.ui.theme.KeyboardThemes.getRenderingScheme(themeId).keyboardBackground?.type
+        return bgType != "gradient" && bgType != "image"
+    }
 
     private fun floatingMinimumBottomDp() = imeBottomSpaceDp(floatingMinimumInsetPxState.value, resources.displayMetrics.density)
     private fun suggestedBottomDp() = imeBottomSpaceDp(bottomInsetPxState.value, resources.displayMetrics.density)
@@ -2568,6 +2576,16 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                     state.handwritingExpanded, state.inputSessionId, instant = state.handwritingRestored)
                 val handwritingExpanded = handwritingExpansion.active
                 val clipboardPanelOpen = clipboardPanelCanExpand(page, state.showKeyboardResize, state.isCompact)
+                // 面板打开期间整窗铺面板底色（用户 12-10 选 B：实心色铺满）。窗口高度逐帧跟着面板走，
+                // 系统先把窗口长高、Compose 下一帧才画满，中间那一两帧空出来的上半截会露出宿主应用
+                // （深色主题下就是闪一下黑）。只在面板开着时铺，关掉立刻还原透明，窄键盘两侧照旧不挡应用。
+                val coverWindow = clipboardPanelOpen && panelPaintsSolid(state.themeId)
+                androidx.compose.runtime.SideEffect {
+                    if (coverWindow != clipboardPanelCoversWindow) {
+                        clipboardPanelCoversWindow = coverWindow
+                        applyWindowBackground()
+                    }
+                }
                 val imagePanelExpanded = clipboardPanelOpen && state.clipboardImagesExpanded
                 androidx.compose.runtime.LaunchedEffect(isHandwritingMode, state.isCompact, state.voiceCollapsed) {
                     if (!isHandwritingMode && uiState.value.handwritingExpanded)
@@ -2582,11 +2600,25 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 val roundedKeyboardTop = com.kingzcheung.xime.ui.keyboard.rememberRoundedKeyboardTop()
                 // A see-through keyboard showing a panel (clipboard, emoji, symbols, editing, clipboard
                 // search) blurs the app behind it, so the panel's text is not read through the app's.
+                // 剪贴板除外（用户 12-06）：它在 47%/80% 时是一整块实心面板，不需要背后再压一层模糊；
+                // 那层模糊是另一个系统窗口（取一次屏幕截图再加一个窗口），打开/收起各要一次，
+                // 收起时还会留下一帧「模糊遮罩」和一帧剪贴板的残影，既慢又花。
+                val clipboardPanelShown = (page as? KeyboardPage.Overlay)?.route.let {
+                    it is OverlayRoute.Clipboard || it is OverlayRoute.SplitWords
+                }
                 val panelBackdrop = com.kingzcheung.xime.ui.theme.panelNeedsBackdropBlur(frostedGlass.enabled,
-                    page is KeyboardPage.Overlay || state.clipboardSearchVisible, keyboardLayerOpacity)
+                    (page is KeyboardPage.Overlay && !clipboardPanelShown) || state.clipboardSearchVisible,
+                    keyboardLayerOpacity)
                 SideEffect {
                     updateGlassOpacity(if (state.isCompact || state.voiceCollapsed || panelBackdrop) 1f else keyboardLayerOpacity)
-                    updateGlassConfiguration(if (panelBackdrop) frostedGlass.copy(enabled = true) else frostedGlass, when {
+                    // 剪贴板和分词自成一块实心面板，背后不再压模糊：玻璃开着也把模糊窗口关掉。
+                    // 那层模糊是另一个系统窗口，收起时要晚一帧才缩，正好是那块「遮罩」和残影的来源
+                    // （用户 12-06：玻璃特效启用时关闭剪贴板仍有玻璃遮罩）。面板是实心的，不会透出清晰的应用。
+                    updateGlassConfiguration(when {
+                        panelBackdrop -> frostedGlass.copy(enabled = true)
+                        clipboardPanelShown -> frostedGlass.copy(enabled = false)
+                        else -> frostedGlass
+                    }, when {
                         state.isCompact || state.voiceCollapsed -> "hardware"
                         state.isFloatingMode -> "floating"
                         else -> "fixed"
@@ -2671,7 +2703,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 SideEffect { currentPreeditStripDp = preeditStripExtra }
                 val clipboardExpansion = rememberClipboardPanelExpansion(
                     clipboardPanelOpen, state.inputSessionId,
-                    clipboardPanelBounds(keyboardHeight, effectiveScreenH, clipboardBottomSpace + toolPanelAboveBar + preeditStripExtra + bottomRowExtra),
+                    clipboardPanelBounds(keyboardHeight, effectiveScreenH, clipboardBottomSpace + toolPanelAboveBar + preeditStripExtra + bottomRowExtra,
+                        com.kingzcheung.xime.ui.keyboard.clipboardOpensRaised(page)),
                     state.clipboardImagesExpanded,
                 ) { expanded ->
                     uiState.value = uiState.value.copy(clipboardImagesExpanded = expanded)
@@ -2690,6 +2723,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 // 浮动只收窄宽度，不再压缩按键行高或带入普通模式的底部留白。
                 val effectiveKeyboardHeight = when {
                     handwritingExpanded -> handwritingSize(keyboardHeight, (effectiveScreenH - floatingMinY).coerceAtLeast(1))
+                    // 展开 80% 沿用作者原版：窗口高度跟着面板高度走（用户 12-06：这一项放弃自定义，还原）。
                     clipboardExpansion != null -> clipboardExpansion.height.roundToInt()
                     else -> keyboardHeight
                 }
@@ -3676,8 +3710,11 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         val toolExtra = com.kingzcheung.xime.ui.keyboard.toolPanelExtraHeight(
             fixed.toolPanelVisible, fixed.toolPanelDisplay,
             com.kingzcheung.xime.ui.keyboard.toolPanelCompact(normal.height, resources.configuration.screenHeightDp - clipboardBottom))
+        val clipboardBounds = clipboardPanelBounds(normal.height, resources.configuration.screenHeightDp,
+            clipboardBottom + toolExtra, com.kingzcheung.xime.ui.keyboard.clipboardOpensRaised(page))
         val contentHeight = if (clipboardPanelCanExpand(page, false, fixed.isCompact) && fixed.clipboardImagesExpanded)
-            clipboardPanelBounds(normal.height, resources.configuration.screenHeightDp, clipboardBottom + toolExtra).expanded
+            clipboardBounds.expanded
+            else if (com.kingzcheung.xime.ui.keyboard.clipboardOpensRaised(page)) clipboardBounds.collapsed
             else normal.height
         val row = fixed.fixedButtonRowDp(availableWidthDp, resources.configuration.screenHeightDp, normal.height, bottom)
         val extra = (row - fixed.keyboardBottomPaddingDp).coerceAtLeast(0)
@@ -4704,7 +4741,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             clipboardManager.refreshClipboard()
             // 「候选栏显示刚复制的内容」关掉时只剩验证码，图片也不冒出来。
             val showCopied = com.kingzcheung.xime.clipboard.clipboardShowsInCandidateBar(this)
-            recentClipboardItemsState.value = clipboardManager.getRecentItems(30, includeCopied = showCopied)
+            // 露过面的那条不再重复提示（用户 12-07「只显示一次」）：只取比上次提示更晚的。
+            recentClipboardItemsState.value = clipboardManager.getRecentItems(30, includeCopied = showCopied,
+                since = clipboardManager.barAnnouncedAt)
             val recentImage = clipboardManager.images.preview.value?.takeIf { showCopied && it.timestamp >= (recentClipboardItemsState.value.maxOfOrNull { item -> item.timestamp } ?: 0) }
             // 将最近剪切板内容显示在候选栏。没有可显示的就不标成「在显示剪贴板」：以前一律标上，
             // 回到输入框（微信退出聊天再进来）第一下退格只去收起这个看不见的剪贴板，不删字（用户 11-01）。
@@ -4717,6 +4756,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 isShowingRecentClipboard = recentClipboardItemsState.value.isNotEmpty() || recentImage != null
             )
             clipboardBarSeen = Triple(recentClipboardItemsState.value, recentImage, clipboardManager.verificationCode.value?.text)
+            // 这次已经露过了：下次弹键盘不再冒出来（用户 12-07「只显示一次」）。这条内容在剪贴板里照旧留着。
+            clipboardManager.markBarAnnounced(recentClipboardItemsState.value)
         } catch (e: Exception) {
             FileLogger.e(TAG, "Failed to get recent clipboard items", e)
         }
@@ -4740,7 +4781,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     private suspend fun collectClipboardSuggestions() {
         combine(clipboardManager.clipboardItems, clipboardManager.verificationCode, clipboardManager.images.preview) { _, _, _ -> Unit }.collect {
             val showCopied = com.kingzcheung.xime.clipboard.clipboardShowsInCandidateBar(this@XimeInputMethodService)
-            val items = clipboardManager.getRecentItems(30, includeCopied = showCopied)
+            val all = clipboardManager.getRecentItems(30, includeCopied = showCopied)
+            // 又复制了一条：栏里换成新的那条，而不是把前面已经露过面的一起堆上来（用户 12-07「只显示一次」）。
+            val shownAt = recentClipboardItemsState.value.maxOfOrNull { it.timestamp } ?: 0L
+            val items = all.filter { it.timestamp > shownAt }.ifEmpty { all }
             if (!canShowClipboardSuggestions(candidateState.value.isComposing,
                     candidateState.value.pendingEnglishText, inputCommands.hasPendingCommands)) return@collect
             val image = clipboardManager.images.preview.value?.takeIf { showCopied && it.timestamp >= (items.maxOfOrNull { item -> item.timestamp } ?: 0) }
@@ -4752,6 +4796,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             if (state.isShowingRecentClipboard && recentClipboardItemsState.value == items &&
                 state.clipboardImage == image && state.smsVerificationCode == clipboardManager.verificationCode.value?.text) return@collect
             recentClipboardItemsState.value = items
+            clipboardManager.markBarAnnounced(items)
             if (items.isNotEmpty() || image != null) {
                 // 清空Rime联想词等
                 rimeEngine.clearComposition()
@@ -5145,14 +5190,18 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             }
             val rounded = SettingsPreferences.roundedKeyboardBottom(this)
             val transparentCorners = rounded && !systemButtonsVisible
+            // 面板打开且面板自己是实心底（玻璃+纯色主题）时，整窗铺面板底色，补上窗口先长高那一两帧的空档。
+            val panelCoversWindow = clipboardPanelCoversWindow && panelPaintsSolid(state.themeId)
             window.window?.let { win ->
                 if (state.isCompact || state.voiceCollapsed) {
                     // 硬件键盘候选栏模式：窗口透明
+                    navigationUnderlay.coverTop = false
                     androidx.core.view.WindowCompat.setDecorFitsSystemWindows(win, false)
                     win.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
                     win.setDimAmount(0f)
                     win.setNavigationBarColor(android.graphics.Color.TRANSPARENT)
                 } else if (state.isFloatingMode) {
+                    navigationUnderlay.coverTop = false
                     win.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
                     win.setDimAmount(0f)
                     win.setNavigationBarColor(android.graphics.Color.TRANSPARENT)
@@ -5165,8 +5214,12 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                     val glass = com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.read(this, isDark).frostedGlass
                     navigationUnderlay.color = bgColor.copy(alpha = 1f).toArgb()
                     navigationUnderlay.setCard(fixedCardBounds)
-                    win.setBackgroundDrawable(if (transparentCorners || glass.enabled || state.keyboardOpacity < 1f ||
-                        state.showKeyboardResize || state.handwritingExpanded) android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
+                    // 面板开着时整窗铺面板底色（用户 12-10 选 B）：平时这一段必须透明（窄键盘两侧不能挡住应用），
+                    // 但面板是整宽的实心底，窗口先长高、内容下一帧才画满的那一两帧空出来就不再是黑的。
+                    navigationUnderlay.coverTop = panelCoversWindow
+                    win.setBackgroundDrawable(if (panelCoversWindow) navigationUnderlay
+                        else if (transparentCorners || glass.enabled || state.keyboardOpacity < 1f ||
+                            state.showKeyboardResize || state.handwritingExpanded) android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
                         else navigationUnderlay)
                     win.setDimAmount(0f)
                     if (AndroidPlatform.barContrast) win.isNavigationBarContrastEnforced = transparentCorners

@@ -22,7 +22,12 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** 剪贴板长按「翻译」：只在给了翻译入口时出现，交出的是这条记录的原文；密码记录没有这一项。 */
+/**
+ * 剪贴板「翻译」入口：只在给了翻译回调时出现，交出的是这条记录的原文；密码记录没有这一项。
+ *
+ * 长按文字卡片现在是多选（用户 12-05），翻译搬到了卡片右侧 (ˇ) 展开的功能条2（用户 12-07），
+ * 所以这里用 (ˇ) 展开再点「翻译」，不再按旧的长按菜单找 `clipboard-item-translate`。
+ */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34], application = android.app.Application::class, qualifiers = "w800dp-h800dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -49,36 +54,34 @@ class ClipboardTranslateMenuTest {
         }
     }
 
-    private fun longPress(key: String) {
-        rule.onNodeWithTag("clipboard-card:$key").performTouchInput { longClick() }
+    /** 展开这条记录的功能条2（右侧 (ˇ)），翻译入口在这一条里。 */
+    private fun expand(key: String) {
+        rule.onNodeWithTag("clipboard-actions-toggle:$key").performClick()
         rule.waitForIdle()
     }
 
     @Test fun noTranslateEntryWithoutTranslator() {
         show(null)
         rule.waitForIdle()
-        longPress("text:1")
-        rule.onNodeWithText("分词").assertExists()
-        rule.onAllNodesWithTag("clipboard-item-translate").assertCountEquals(0)
+        expand("text:1")
+        rule.onNodeWithTag("clipboard-quick-split").assertExists()
+        rule.onAllNodesWithTag("clipboard-quick-translate").assertCountEquals(0)
     }
 
     @Test fun translateHandsOverTheRecordText() {
         val asked = mutableListOf<String>()
         show { asked += it }
         rule.waitForIdle()
-        longPress("text:1")
-        rule.onNodeWithTag("clipboard-item-translate").performClick()
+        expand("text:1")
+        rule.onNodeWithTag("clipboard-quick-translate").performClick()
         rule.waitForIdle()
         assertEquals(listOf("明天见"), asked)
-        // The menu closes after the tap, as every other entry does.
-        rule.onAllNodesWithTag("clipboard-item-translate").assertCountEquals(0)
     }
 
     @Test fun keptPasswordHasNoTranslateEntry() {
         show { }
         rule.waitForIdle()
-        longPress("text:2")
-        rule.onNodeWithText("显示").assertExists()
-        rule.onAllNodesWithTag("clipboard-item-translate").assertCountEquals(0)
+        expand("text:2")
+        rule.onAllNodesWithTag("clipboard-quick-translate").assertCountEquals(0)
     }
 }

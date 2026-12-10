@@ -86,7 +86,8 @@ class CandidateBarOptionsTest {
             }
         }
         rule.onNodeWithContentDescription("取消输入").assertDoesNotExist()
-        rule.onNodeWithContentDescription("返回工具栏").assertIsDisplayed().performClick()
+        // 用户 12-07：左边那个「<」去掉了，关掉这行的是最右边的 ✕。
+        rule.onNodeWithContentDescription("关闭刚复制的内容").assertIsDisplayed().performClick()
         rule.runOnIdle { assertEquals(1, dismissed) }
     }
 

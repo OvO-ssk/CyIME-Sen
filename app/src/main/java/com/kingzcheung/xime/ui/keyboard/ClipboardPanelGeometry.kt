@@ -27,12 +27,24 @@ internal data class ClipboardPanelBounds(val collapsed: Int, val expanded: Int) 
     }
 }
 
+/** 打开剪贴板时面板占屏幕的高度（was 40%，用户 12-06 调到 47%，一行不多一行不少）。 */
+internal const val CLIPBOARD_OPEN_SCREEN_PERCENT = 47
+
+/** 剪贴板内容和从它进入的拆词页共用 47%/80% 面板高度，点分词不会缩回键盘高度；工具栏排列等仍用键盘高度。 */
+internal fun clipboardOpensRaised(page: KeyboardPage): Boolean =
+    (page as? KeyboardPage.Overlay)?.route.let {
+        it is OverlayRoute.Clipboard || it is OverlayRoute.SplitWords
+    }
+
 /** Reserved space includes system bars, bottom padding and (when floating) the card's bottom offset. */
-internal fun clipboardPanelBounds(normal: Int, screen: Int, reserved: Int): ClipboardPanelBounds {
+internal fun clipboardPanelBounds(normal: Int, screen: Int, reserved: Int, raised: Boolean = false): ClipboardPanelBounds {
     val available = (screen - reserved.coerceAtLeast(0)).coerceAtLeast(1)
-    val collapsed = normal.coerceIn(1, available)
+    val keyboard = normal.coerceIn(1, available)
     // Target 80% of the screen, then clamp once for bars and the floating bottom offset.
     val target = minOf(available, screen * 80 / 100)
+    // Opening the clipboard raises it to 47% of the screen; the keyboard itself and other
+    // panels that share these bounds keep their normal height. Never shrink a tall keyboard.
+    val collapsed = if (raised) minOf(available, screen * CLIPBOARD_OPEN_SCREEN_PERCENT / 100).coerceAtLeast(keyboard) else keyboard
     return ClipboardPanelBounds(collapsed, maxOf(collapsed, target))
 }
 

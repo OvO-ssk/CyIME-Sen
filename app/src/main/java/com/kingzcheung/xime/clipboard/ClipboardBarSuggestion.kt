@@ -13,6 +13,7 @@ internal fun clipboardShowsInCandidateBar(context: Context): Boolean =
 
 /** 候选栏要显示的剪贴板条目：验证码在前；[includeCopied] 关掉时只剩验证码。 */
 internal fun recentBarItems(sms: ClipboardItem?, copied: List<ClipboardItem>, cutoff: Long,
-    includeCopied: Boolean): List<ClipboardItem> =
+    includeCopied: Boolean, since: Long = 0L): List<ClipboardItem> =
     listOfNotNull(sms) + if (!includeCopied) emptyList()
-    else copied.filter { !it.isKept && it.timestamp >= cutoff && !it.consumed && it.text != sms?.text }
+    // [since] 之前的已经在候选栏露过面了，不再重复提示（用户 12-07「只显示一次」）。
+    else copied.filter { !it.isKept && it.timestamp >= cutoff && it.timestamp > since && !it.consumed && it.text != sms?.text }

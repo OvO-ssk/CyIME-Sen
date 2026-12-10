@@ -196,8 +196,9 @@ class ClipboardBoardCompactTest {
             hasAnyAncestor(hasTestTag("clipboard-pin:text:${pinnedText.id}")), useUnmergedTree = true)
             .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue("small lock belongs inside the card", lock.width <= 18f && lock.height <= 18f)
-        assertTrue("lock belongs in the upper trailing corner", lock.top >= repinned.top &&
-            lock.top - repinned.top <= 12f && repinned.right - lock.right in 0f..12f)
+        // 用户 12-06：锁跟收藏的⭐一起排在文字左边（原来贴右上角），不再和星标叠在一起。
+        assertTrue("lock sits just inside the leading edge", lock.top >= repinned.top &&
+            lock.left - repinned.left in 0f..12f)
         rule.onNodeWithTag(textTag).performClick()
         rule.runOnIdle { assertEquals(listOf(pinnedText.text), pastedText) }
     }

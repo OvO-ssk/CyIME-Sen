@@ -440,21 +440,17 @@ class ClipboardManager private constructor(private val context: Context) {
         _pendingBoardCopy.compareAndSet(timestamp, null)
     }
 
-    internal var boardPosition: ClipboardBoardPosition? = null
+    /**
+     * 候选栏里「刚复制的内容」只提示一次（用户 12-07）：已经露过面的那条，下次弹出键盘不再重复冒出来。
+     * 记的是「露过面的最晚时间」，比它旧的一律不再提示；重新复制会带来更晚的时间，照旧提示。
+     */
+    internal var barAnnouncedAt: Long = 0L
         private set
 
-    internal fun rememberBoardPosition(position: ClipboardBoardPosition) {
-        boardPosition = position
+    internal fun markBarAnnounced(items: List<ClipboardItem>) {
+        items.maxOfOrNull { it.timestamp }?.let { barAnnouncedAt = maxOf(barAnnouncedAt, it) }
     }
 
-    internal fun clearBoardPosition() {
-        boardPosition = null
-    }
-
-    /** 关闭时仍释放旧页，重新打开时只读到上次浏览过的范围。 */
-    internal fun restoreHistoryWindow(size: Int) {
-        historyWindow.value = maxOf(HISTORY_PAGE, minOf(size, _unpinnedCount.value))
-    }
     private val _room = MutableStateFlow(ClipboardRoom())
     /** Stored size against what this device can hold; full means new copies are not saved. */
     internal val room: StateFlow<ClipboardRoom> = _room.asStateFlow()
@@ -1054,7 +1050,7 @@ class ClipboardManager private constructor(private val context: Context) {
         addPinnedText(text, code)
     }
 
-    /** 新增到「收藏」同时固定。其他自建分组仍然只分组，分类页新增只固定。 */
+    /** 新增到分组只分组；只有分类页「新增固定」才固定（收藏里新建也不自动置顶，用户 12-06）。 */
     fun addPinnedText(text: String, code: String = "", groupId: String? = null) {
         scope.launch { savePinnedText(text, code, groupId) }
     }
@@ -1110,12 +1106,12 @@ class ClipboardManager private constructor(private val context: Context) {
         } else null
     }
 
-    fun getRecentItems(seconds: Int = 30, includeCopied: Boolean = true): List<ClipboardItem> {
+    fun getRecentItems(seconds: Int = 30, includeCopied: Boolean = true, since: Long = 0L): List<ClipboardItem> {
         val now = System.currentTimeMillis()
         val cutoff = now - seconds * 1000L
         // 候选栏只展示未消费的最近剪贴板项（用户点选上屏后标记 consumed 不再显示）
         val sms = _verificationCode.value?.takeIf { smsCodeSuggested(it.timestamp, now) }
-        return recentBarItems(sms, _clipboardItems.value, cutoff, includeCopied)
+        return recentBarItems(sms, _clipboardItems.value, cutoff, includeCopied, since)
     }
 
     /**

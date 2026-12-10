@@ -37,6 +37,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import com.kingzcheung.xime.ui.i18n.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -63,6 +64,7 @@ import com.kingzcheung.xime.clipboard.ClipboardFilter
 import com.kingzcheung.xime.clipboard.ClipboardGroup
 import com.kingzcheung.xime.clipboard.ClipboardGroupStore
 import com.kingzcheung.xime.clipboard.ClipboardTab
+import com.kingzcheung.xime.clipboard.CLIPBOARD_FAVORITE_GROUP
 import com.kingzcheung.xime.clipboard.clipboardGroupNameError
 import com.kingzcheung.xime.ui.menubar.dragOrderItem
 import com.kingzcheung.xime.ui.menubar.rememberDragOrder
@@ -131,7 +133,11 @@ fun ClipboardGroupSettingsContent(onBack: () -> Unit) {
                                 onCheckedChange = { if (dragOrder.dragging == null) store.setHidden(tab.filter, !it) },
                             )
                             is ClipboardTab.Group -> ClipboardGroupRow(tab.label, "${state.count(tab.group.id)} 条",
-                                Modifier.testTag("clipboard-group-row:${tab.group.id}"),
+                                modifier = Modifier.testTag("clipboard-group-row:${tab.group.id}"),
+                                // 收藏是内置分组：只给开关，不改名不删除（用户 12-06）。
+                                builtIn = tab.group.name == CLIPBOARD_FAVORITE_GROUP,
+                                checked = tab.group.id !in state.hiddenGroups,
+                                onCheckedChange = { on -> if (dragOrder.dragging == null) store.setGroupHidden(tab.group.id, !on) },
                                 onRename = { if (dragOrder.dragging == null) naming = tab.group },
                                 onDelete = { if (dragOrder.dragging == null) deleting = tab.group })
                         }
@@ -140,11 +146,12 @@ fun ClipboardGroupSettingsContent(onBack: () -> Unit) {
                 item(key = "add") {
                     ClipboardSettingsRow(first = false, last = true) {
                         SettingsItem(icon = Icons.TwoTone.CreateNewFolder, title = "新建分组",
-                            subtitle = "比如常用语、工作、家人", onClick = { naming = ClipboardGroup("", "") })
+                            subtitle = "比如工作、家人", onClick = { naming = ClipboardGroup("", "") })
                     }
                 }
                 item(key = "note") {
-                    SettingsNote("长按拖动调整顺序。关掉的分类不显示，记录仍在「全部」里。")
+                    SettingsNote("长按拖动调整顺序。关掉的分组和分类不显示，记录仍在「全部」里。" +
+                        "收藏是右滑存进来的：主页删掉后只从主页移除，在收藏里删才真的删掉。")
                 }
             }
         }
@@ -201,13 +208,17 @@ private fun ClipboardSettingsRow(first: Boolean, last: Boolean, modifier: Modifi
 }
 
 /**
- * One of the user's groups, laid out like the category rows above it (icon tile, name, a grey line),
- * with rename and delete where the categories have their switch. Tapping the row renames.
+ * One of the user's groups, laid out like the category rows above it (icon tile, name, a grey line).
+ * Every group can be switched off like a category; only the built-in 收藏 keeps no rename / delete.
  */
 @Composable
 private fun ClipboardGroupRow(name: String, detail: String, modifier: Modifier = Modifier,
-                              onRename: () -> Unit, onDelete: () -> Unit) {
-    Row(modifier.fillMaxWidth().clickable(onClick = onRename).padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
+                              builtIn: Boolean = false, checked: Boolean = true,
+                              onCheckedChange: (Boolean) -> Unit, onRename: () -> Unit, onDelete: () -> Unit) {
+    // 开关一律收在行的最右、离边 16dp，和上面各分类行的开关同一条竖线（用户 12-06 截图指出
+    // 收藏那行的开关比上面的更靠右）。分组的改名笔、删除桶因此挪到开关左边。
+    Row(modifier.fillMaxWidth().clickable(enabled = !builtIn, onClick = onRename)
+            .padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
@@ -216,17 +227,25 @@ private fun ClipboardGroupRow(name: String, detail: String, modifier: Modifier =
         }
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
-            Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
+            Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurface)
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(detail, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Spacer(Modifier.width(12.dp))
-        IconButton(onClick = onRename) {
-            Icon(Icons.Default.Edit, contentDescription = "改名", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(8.dp))
+        if (!builtIn) {
+            IconButton(onClick = onRename) {
+                Icon(Icons.Default.Edit, contentDescription = "改名", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            IconButton(onClick = onDelete) {
+                Icon(Icons.Default.DeleteOutline, contentDescription = "删除", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
-        IconButton(onClick = onDelete) {
-            Icon(Icons.Default.DeleteOutline, contentDescription = "删除", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange,
+            colors = settingsSwitchColors(),
+            modifier = Modifier.testTag("clipboard-group-switch:$name"))
     }
 }
 

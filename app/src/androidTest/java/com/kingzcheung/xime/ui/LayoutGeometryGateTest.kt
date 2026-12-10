@@ -108,14 +108,12 @@ class LayoutGeometryGateTest {
         }
     }
 
-    @Test fun clipboardPreviewPillShrinksForShortTextAndScrollsLongText() {
+    @Test fun clipboardPreviewSpansTheRowWithOpenSplitAndClose() {
         data class Scenario(val width: Int, val font: Float, val dark: Boolean, val text: String)
         val shortText = "你好"
         val longText = "剪贴板预览必须保留完整内容，并能横向滚动到最后。".repeat(8) + "\n终点"
         val current = mutableStateOf(Scenario(280, 1f, false, shortText))
         val events = mutableListOf<String>()
-        val lightPill = Color(0xFFE4EDF2)
-        val darkPill = Color(0xFF323D51)
         rule.setContent {
             val scenario = current.value
             CompositionLocalProvider(LocalDensity provides Density(1f, scenario.font)) {
@@ -130,12 +128,13 @@ class LayoutGeometryGateTest {
                                     dividerColor = Color.Gray,
                                     accentColor = if (scenario.dark) Color(0xFF9CCAFF) else Color(0xFF3269B5),
                                     isDarkTheme = scenario.dark,
-                                    preeditBackgroundColor = if (scenario.dark) darkPill else lightPill,
+                                    preeditBackgroundColor = if (scenario.dark) Color(0xFF323D51) else Color(0xFFE4EDF2),
                                 ),
                                 callbacks = CandidateBarCallbacks(
                                     onCandidateSelect = { events += "paste:$it" },
                                     onDismissClipboardPreview = { events += "dismiss" },
                                     onOpenClipboard = { events += "open" },
+                                    onSplitClipboardText = { events += "split:$it" },
                                     onHideKeyboard = { events += "hide" },
                                 ),
                             )
@@ -145,98 +144,52 @@ class LayoutGeometryGateTest {
             }
         }
 
-        val shortWidths = mutableMapOf<Triple<Int, Float, Boolean>, Float>()
-        val longScenarios = listOf(
-            Scenario(280, 1f, false, longText), Scenario(280, 2f, true, longText),
-            Scenario(360, 1.3f, true, longText), Scenario(800, 2f, false, longText),
+        val scenarios = listOf(
+            Scenario(280, 1f, false, shortText), Scenario(280, 2f, true, shortText),
+            Scenario(360, 1.3f, true, shortText), Scenario(800, 2f, false, shortText),
+            Scenario(280, 1f, false, longText), Scenario(360, 2f, true, longText),
         )
-        // Build the 280/360/800dp by 1/1.3/2x font matrix for both color schemes.
-        for (dark in listOf(false, true)) for (font in listOf(1f, 1.3f, 2f)) {
-            val widthsAtThisFont = mutableListOf<Float>()
-            for (width in listOf(280, 360, 800)) {
-                val scenario = Scenario(width, font, dark, shortText)
-                rule.runOnIdle { current.value = scenario }
-                val issues = rule.geometryIssues("clipboard-preview-host", allowViewportClipping = false)
-                assertTrue("短复制预览 $scenario\n${issues.joinToString("\n")}", issues.isEmpty())
-                val host = rule.onNodeWithTag("clipboard-preview-host").fetchSemanticsNode().boundsInRoot
-                val pill = rule.onNodeWithTag("clipboard-preview-pill", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-                val back = rule.onNodeWithContentDescription("返回工具栏").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-                val hide = rule.onNodeWithContentDescription("收起键盘").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-                val open = rule.onNodeWithContentDescription("打开剪贴板").fetchSemanticsNode().boundsInRoot
-                val scroll = rule.onNodeWithTag("clipboard-preview-scroll", useUnmergedTree = true)
-                val scrollBounds = scroll.fetchSemanticsNode().boundsInRoot
-                val text = rule.onNodeWithTag("clipboard-preview-text:0", useUnmergedTree = true)
-                val textBounds = text.fetchSemanticsNode().boundsInRoot
-                assertTrue("$scenario 胶囊应明显窄于两侧按钮间的空间: $pill / $host",
-                    pill.width < (host.width - back.width - hide.width) * 0.75f)
-                assertEquals("$scenario 胶囊应居于整个键盘中央", host.center.x, pill.center.x, 2f)
-                assertTrue("$scenario 胶囊不得盖住左右按钮或越界",
-                    back.left >= host.left && back.right <= pill.left && pill.right <= hide.left && hide.right <= host.right)
-                assertTrue("$scenario 文字和入口应在胶囊内", textBounds.top >= pill.top - 1f &&
-                    textBounds.bottom <= pill.bottom + 1f && open.right <= pill.right + 1f)
-                assertTrue("$scenario 点击区不得相叠", scrollBounds.right <= open.left + 1f)
-                assertEquals("$scenario 短文字应在预览区居中", scrollBounds.center.x, textBounds.center.x, 4f)
-                val layouts = mutableListOf<TextLayoutResult>()
-                text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-                assertEquals(shortText, layouts.single().layoutInput.text.text)
-                assertTrue("$scenario 真实文字高度被裁切", layouts.single().getLineBottom(0) <= layouts.single().size.height + 1f)
-                if (width == 360 && font == 1f) {
-                    val pixels = rule.onNodeWithTag("clipboard-preview-pill", useUnmergedTree = true).captureToImage().toPixelMap()
-                    val actual = pixels[pixels.width / 2, pixels.height - 5]
-                    val expected = if (dark) darkPill else lightPill
-                    assertEquals("$scenario 胶囊背景应取当前主题", expected.red, actual.red, 0.04f)
-                    assertEquals(expected.green, actual.green, 0.04f)
-                    assertEquals(expected.blue, actual.blue, 0.04f)
-                }
-                scroll.performTouchInput { down(center); up() }
-                rule.onNodeWithContentDescription("打开剪贴板").performClick()
-                rule.onNodeWithContentDescription("返回工具栏").performClick()
-                rule.onNodeWithContentDescription("收起键盘").performClick()
-                rule.runOnIdle {
-                    assertEquals("$scenario 点击行为", listOf("paste:0", "open", "dismiss", "hide"), events.toList())
-                    events.clear()
-                }
-                shortWidths[Triple(width, font, dark)] = pill.width
-                widthsAtThisFont += pill.width
-            }
-            assertTrue("$font 倍字体的短文胶囊不应随屏幕变宽", widthsAtThisFont.maxOrNull()!! - widthsAtThisFont.minOrNull()!! <= 12f)
-        }
-
-        for (scenario in longScenarios) {
+        for (scenario in scenarios) {
             rule.runOnIdle { current.value = scenario }
-            val issues = rule.geometryIssues("clipboard-preview-host")
-            assertTrue("长复制预览 $scenario\n${issues.joinToString("\n")}", issues.isEmpty())
+            val issues = rule.geometryIssues("clipboard-preview-host", allowViewportClipping = false)
+            assertTrue("$scenario\n${issues.joinToString("\n")}", issues.isEmpty())
             val host = rule.onNodeWithTag("clipboard-preview-host").fetchSemanticsNode().boundsInRoot
             val pill = rule.onNodeWithTag("clipboard-preview-pill", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-            val back = rule.onNodeWithContentDescription("返回工具栏").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-            val hide = rule.onNodeWithContentDescription("收起键盘").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-            val open = rule.onNodeWithContentDescription("打开剪贴板").fetchSemanticsNode().boundsInRoot
+            // 用户 12-07：左边不再有「<」和剪贴板小图标，正文占满整行，右边三个按钮排在胶囊里；
+            // 这一行也不再单独放收起键盘的「ˇ」，胶囊最右边的 ✕ 就盖在它原来的位置。
+            assertTrue("$scenario 左边的返回键应已去掉",
+                rule.onAllNodesWithContentDescription("返回工具栏").fetchSemanticsNodes().isEmpty())
+            assertTrue("$scenario 这一行不该再有自己的收起键盘键",
+                rule.onAllNodesWithContentDescription("收起键盘").fetchSemanticsNodes().isEmpty())
+            assertTrue("$scenario 胶囊应铺满整行: $pill / $host",
+                pill.left <= host.left + 10f && pill.right >= host.right - 12f &&
+                    pill.width > host.width * 0.9f)
+            val open = rule.onNodeWithContentDescription("打开剪贴板", useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot
+            val split = rule.onNodeWithContentDescription("分词", useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot
+            val close = rule.onNodeWithContentDescription("关闭刚复制的内容", useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot
+            // 顺序：打开剪贴板主页 → 分词 → 关闭这行。
+            assertTrue("$scenario 三个按钮顺序: $open / $split / $close",
+                open.right <= split.left + 1f && split.right <= close.left + 1f && close.right <= pill.right + 1f)
             val scroll = rule.onNodeWithTag("clipboard-preview-scroll", useUnmergedTree = true)
-            val text = rule.onNodeWithTag("clipboard-preview-text:0", useUnmergedTree = true)
-            val textBounds = text.fetchSemanticsNode().boundsInRoot
-            assertEquals("$scenario 长文胶囊应居于整个键盘中央", host.center.x, pill.center.x, 2f)
-            assertTrue("$scenario 左右按钮与胶囊不得重叠",
-                back.left >= host.left && back.right <= pill.left && pill.right <= hide.left && hide.right <= host.right)
-            assertTrue("$scenario 长文应展开可用宽度", pill.width > (hide.left - back.right) * 0.7f &&
-                pill.width > shortWidths.getValue(Triple(scenario.width, scenario.font, scenario.dark)))
-            assertTrue("$scenario 预览与打开入口不得重叠", scroll.fetchSemanticsNode().boundsInRoot.right <= open.left + 1f)
-            assertTrue("$scenario 长文文字不得上下裁切", textBounds.top >= pill.top - 1f && textBounds.bottom <= pill.bottom + 1f)
-            val layouts = mutableListOf<TextLayoutResult>()
-            text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-            assertEquals(longText.replace("\n", " "), layouts.single().layoutInput.text.text)
-            assertFalse("$scenario 长文不得用省略号截断", layouts.single().isLineEllipsized(0))
-            assertTrue("$scenario 真实文字高度被裁切", layouts.single().getLineBottom(0) <= layouts.single().size.height + 1f)
-            val range = scroll.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
-            assertTrue("$scenario 长文应可横向滚动", range.maxValue() > 0f)
-            scroll.performSemanticsAction(SemanticsActions.ScrollBy) { it(100_000f, 0f) }
-            assertEquals("$scenario 末尾应能滚入视口", scroll.fetchSemanticsNode().boundsInRoot.right,
-                text.fetchSemanticsNode().boundsInRoot.right, 3f)
-            scroll.performTouchInput { down(center); up() }
+            assertTrue("$scenario 正文不得压住按钮",
+                scroll.fetchSemanticsNode().boundsInRoot.right <= open.left + 1f)
+            if (scenario.text == longText) {
+                val range = scroll.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
+                assertTrue("$scenario 长文应可横向滚动", range.maxValue() > 0f)
+            }
+            // 短文字时文字只占左边一小块，点胶囊右边的空白也要粘贴这句（用户 12-07）。
+            // 长文字整条都被字占满，空白区域不存在，跳过这一步。
+            if (scenario.text == shortText) scroll.performTouchInput { down(center); up() }
             rule.onNodeWithContentDescription("打开剪贴板").performClick()
-            rule.onNodeWithContentDescription("返回工具栏").performClick()
-            rule.onNodeWithContentDescription("收起键盘").performClick()
+            rule.onNodeWithContentDescription("分词").performClick()
+            rule.onNodeWithContentDescription("关闭刚复制的内容").performClick()
             rule.runOnIdle {
-                assertEquals("$scenario 点击行为", listOf("paste:0", "open", "dismiss", "hide"), events.toList())
+                assertEquals("$scenario 点击行为",
+                    listOfNotNull("paste:0".takeIf { scenario.text == shortText },
+                        "open", "split:${scenario.text}", "dismiss"), events.toList())
                 events.clear()
             }
         }

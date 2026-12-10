@@ -47,6 +47,9 @@ import com.kingzcheung.xime.clipboard.CLIPBOARD_SHOW_IN_BAR_KEY
 import com.kingzcheung.xime.clipboard.clipboardShowsInCandidateBar
 import com.kingzcheung.xime.ui.menubar.CLIPBOARD_CARD_TEXT_SIZE_CHOICES
 import com.kingzcheung.xime.ui.menubar.CLIPBOARD_CARD_TEXT_SIZE_KEY
+import com.kingzcheung.xime.ui.menubar.CLIPBOARD_CARD_LAYOUT_KEY
+import com.kingzcheung.xime.ui.menubar.ClipboardCardLayout
+import com.kingzcheung.xime.ui.menubar.clipboardCardLayout
 import com.kingzcheung.xime.ui.menubar.CLIPBOARD_CLOSE_AFTER_PASTE_KEY
 import com.kingzcheung.xime.ui.menubar.CLIPBOARD_PASTE_TO_TOP_KEY
 import com.kingzcheung.xime.ui.menubar.clipboardCardTextPercent
@@ -122,7 +125,10 @@ fun ClipboardPanelSettingsContent(onBack: () -> Unit, onNavigateToGroups: () -> 
 private fun ClipboardLookSettings(onNavigateToGroups: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("clipboard_board", Context.MODE_PRIVATE) }
-    var list by remember { mutableStateOf(migrateClipboardDisplayPrefs(prefs)) }
+    // 文字固定一条一横排（用户 12-05），所以这里只剩「常规 / 紧凑」两种卡片样子。
+    var layout by remember {
+        mutableStateOf(clipboardCardLayout(prefs.getString(CLIPBOARD_CARD_LAYOUT_KEY, null)))
+    }
     var textPercent by remember { mutableStateOf(clipboardCardTextPercent(prefs.getInt(CLIPBOARD_CARD_TEXT_SIZE_KEY, 100))) }
     val groups by remember(context) { ClipboardGroupStore.getInstance(context) }.state.collectAsState()
     val images = remember(context) { ClipboardImages.getInstance(context) }
@@ -131,7 +137,6 @@ private fun ClipboardLookSettings(onNavigateToGroups: () -> Unit) {
     var photosWanted by remember { mutableStateOf(images.recentPhotosWanted()) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         images.refresh()
-        list = prefs.getBoolean(CLIPBOARD_LIST_LAYOUT_KEY, false)
         photosWanted = images.recentPhotosWanted()
     }
     val recent = when {
@@ -141,13 +146,13 @@ private fun ClipboardLookSettings(onNavigateToGroups: () -> Unit) {
     }
     SettingsSection(title = "外观", searchKey = "剪贴板外观", content = {
         Box(Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp)) {
-            ClipboardLivePreview(textPercent, list, recent)
+            ClipboardLivePreview(textPercent, true, recent)
         }
-        SettingsChoiceRow("排列", if (list) "一条一行，图片排成一排左右滑" else "按宽度分几列，长文字多露几行") {
-            SettingsSegmented(listOf(false, true), list, { if (it) "列表" else "平铺" }, "clipboard-layout-choice",
-                key = { if (it) "list" else "grid" }) {
-                list = it
-                prefs.edit().putBoolean(CLIPBOARD_LIST_LAYOUT_KEY, it).apply()
+        SettingsChoiceRow("布局", "记录怎么排列：卡片，还是一条一行") {
+            SettingsSegmented(ClipboardCardLayout.entries, layout, { it.label.removeSuffix("布局") },
+                "clipboard-card-layout", key = { it.key }) {
+                layout = it
+                prefs.edit().putString(CLIPBOARD_CARD_LAYOUT_KEY, it.key).apply()
             }
         }
         // #497：给老人用时卡片的字太小。只放大卡片里的字，候选、按键的字不变。

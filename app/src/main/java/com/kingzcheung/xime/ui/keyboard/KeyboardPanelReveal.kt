@@ -46,7 +46,16 @@ internal fun rememberKeyboardPanelRevealState(
     val progress = transition.animateFloat(
         transitionSpec = { if (instant) snap() else keyboardPanelMotion(targetState) }, label = "downward-reveal",
     ) { if (it) 1f else 0f }
-    return remember(visibility, progress) { KeyboardPanelRevealState(visibility, progress) }
+    // snap() 也要等到下一个动画帧才把值落到位：打开剪贴板这一帧面板还被裁成 0 高，
+    // 而窗口已经先长到 47% 了，看到的就是一块空白/黑框（用户 12-06）。瞬间换页直接报 1。
+    // 收起同理，必须同一帧报 0：还留着 1 的话，剪贴板会在已经缩回键盘高度的窗口里被压扁一帧
+    // 才消失，看到的就是「剪贴板压缩到键盘原高度」的画面（用户 12-06）。
+    val shown = remember(progress, instant, visible) {
+        object : State<Float> {
+            override val value: Float get() = if (instant) (if (visible) 1f else 0f) else progress.value
+        }
+    }
+    return remember(visibility, shown) { KeyboardPanelRevealState(visibility, shown) }
 }
 
 /** Reveal inside an already measured slot: never resize the IME window or reflow its keys. */
