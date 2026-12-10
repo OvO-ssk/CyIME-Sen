@@ -2723,8 +2723,11 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 // 浮动只收窄宽度，不再压缩按键行高或带入普通模式的底部留白。
                 val effectiveKeyboardHeight = when {
                     handwritingExpanded -> handwritingSize(keyboardHeight, (effectiveScreenH - floatingMinY).coerceAtLeast(1))
-                    // 展开 80% 沿用作者原版：窗口高度跟着面板高度走（用户 12-06：这一项放弃自定义，还原）。
-                    clipboardExpansion != null -> clipboardExpansion.height.roundToInt()
+                    // 摸手拖的时候窗口跟着手指长；展开 / 收起的动画期间窗口一次到终点，不再逐帧改窗口高度 ——
+                    // 逐帧 resize 会让系统合成器把「还没重绘」的那一帧按黑底显示，上半部分就闪一下黑（用户 12-10）。
+                    // 动画在这块已经长好的窗口里走：多出来的高度由窗口底色（面板实心色）托着，不会露出宿主应用的黑色。
+                    clipboardExpansion != null -> (if (clipboardExpansion.isDragging) clipboardExpansion.height
+                        else clipboardExpansion.contentHeight.toFloat()).roundToInt()
                     else -> keyboardHeight
                 }
                 val floatingCardContentHeight = effectiveKeyboardHeight + floatingDragBarHeight

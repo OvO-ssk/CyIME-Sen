@@ -441,6 +441,26 @@ class ClipboardManager private constructor(private val context: Context) {
     }
 
     /**
+     * 上次浏览到的位置。本分支的板子进面板一律从最顶上开始（用户 12-07），不再恢复；
+     * 这两个接口留着是给「常用语 → 剪贴板」那套判定用的（#874），以及作者 12-09 的单测。
+     */
+    internal var boardPosition: ClipboardBoardPosition? = null
+        private set
+
+    internal fun rememberBoardPosition(position: ClipboardBoardPosition) {
+        boardPosition = position
+    }
+
+    internal fun clearBoardPosition() {
+        boardPosition = null
+    }
+
+    /** 关闭时仍释放旧页，重新打开时只读到上次浏览过的范围。 */
+    internal fun restoreHistoryWindow(size: Int) {
+        historyWindow.value = maxOf(HISTORY_PAGE, minOf(size, _unpinnedCount.value))
+    }
+
+    /**
      * 候选栏里「刚复制的内容」只提示一次（用户 12-07）：已经露过面的那条，下次弹出键盘不再重复冒出来。
      * 记的是「露过面的最晚时间」，比它旧的一律不再提示；重新复制会带来更晚的时间，照旧提示。
      */

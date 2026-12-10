@@ -21,7 +21,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
@@ -983,23 +988,20 @@ internal fun ClipboardBoardView(
                     BoxWithConstraints(modifier) {
                         // 紧凑布局没有卡片框，圆角只留给左右滑时露出的黄底和三个键（比卡片小一点，
                         // 因为它只映着一条文字的高度）。
-                        val shape = RoundedCornerShape(if (compact) 8.dp else clipboardCardCorner(previewHeight == ClipboardPinnedRowHeight))
+                        val cornerDp = if (compact) 8.dp else clipboardCardCorner(previewHeight == ClipboardPinnedRowHeight)
+                        val shape = RoundedCornerShape(cornerDp)
+                        val cornerPx = with(density) { cornerDp.toPx() }
+                        // 紧凑布局每条卡片下面还有一条分隔线，也在这一格的范围内：露出层要把它让出来，
+                        // 否则底色会盖住分隔线（用户 12-10）。
+                        val dividerPx = with(density) { if (compact && divider) .5.dp.toPx() else 0f }
                         // 右滑收藏：星星黄的底只铺在卡片右移后空出来的那一块（跟着卡片边界走），
                         // 高度和形状与卡片完全一致（多行卡片也不会高出/矮一截）；卡片本身是半透明的，
                         // 底下整片铺黄会透出来（用户 12-06 截图）。提示文字一直靠左，卡片滑过来时被它的
                         // 左边界裁掉，看着就是文字跟着卡片一起动。
                         if (isText && !selecting) {
-                            Box(Modifier.matchParentSize().clip(shape)
-                                .drawBehind {
-                                    val x = swipeX
-                                    if (x > 0f) drawRect(ClipboardFavoriteYellow,
-                                        size = Size(x.coerceAtMost(size.width), size.height))
-                                }
-                                .drawWithContent {
-                                    clipRect(right = swipeX.coerceIn(0f, size.width)) {
-                                        this@drawWithContent.drawContent()
-                                    }
-                                }) {
+                            Box(Modifier.matchParentSize()
+                                .clipOutsideCard(cornerPx, dividerPx, forward = true) { swipeX }
+                                .drawBehind { drawRect(ClipboardFavoriteYellow, size = size) }) {
                                 Row(Modifier.fillMaxSize().padding(start = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
                                     Text(if (favorite) "取消收藏" else "收藏", color = Color.White,
@@ -1012,12 +1014,8 @@ internal fun ClipboardBoardView(
                         // 形状用同一个圆角（右侧上下两角跟文字条一致，不会再顶出方角）；没滑动时整块
                         // 被文字条盖住，看不到（文字条是半透明毛玻璃，整片铺设会透出色块，用户 12-06）。
                         if (isText && !selecting) {
-                            Box(Modifier.matchParentSize().clip(shape)
-                                .drawWithContent {
-                                    clipRect(left = (size.width + swipeX).coerceIn(0f, size.width)) {
-                                        this@drawWithContent.drawContent()
-                                    }
-                                }) {
+                            Box(Modifier.matchParentSize()
+                                .clipOutsideCard(cornerPx, dividerPx, forward = false) { swipeX }) {
                                 Row(Modifier.align(Alignment.CenterEnd).width(revealWidth).fillMaxHeight()) {
                                     @Composable
                                     fun SwipeButton(label: String, background: Color, onClick: () -> Unit) {
@@ -1545,6 +1543,34 @@ private fun CompactClipboardFilter(label: String, isSelected: Boolean, onClick: 
             fontSize = 13.sp, lineHeight = 18.sp, fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
             maxLines = 1)
     }
+}
+
+/**
+ * 左滑/右滑露出来的底色只画「卡片不在」的那一块：
+ * 按当前的拖动位移，用「这一格的圆角矩形」减去「卡片自己的圆角矩形」。
+ *
+ * 原来是把整条色块按卡片的直角边缘切开（clipRect），卡片的圆角是往里收的弧线，
+ * 直角切边接不上弧线，接缝处就留出一道深色月牙，看着像卡片被啃掉一个角（用户 12-10 红框）。
+ * 这里把卡片整块挖掉，弧线外面的缺口一并被底色填上，接缝就严丝合缝。
+ *
+ * @param forward true 只画右滑（卡片右移、露左边）的那一侧，false 只画左滑露出的那一侧。
+ * @param bottomInsetPx 这一格底部不属于卡片的部分（紧凑布局的分隔线），让出来不盖住。
+ */
+private fun Modifier.clipOutsideCard(
+    cornerPx: Float,
+    bottomInsetPx: Float,
+    forward: Boolean,
+    offset: () -> Float,
+): Modifier = drawWithContent {
+    val x = offset()
+    if (if (forward) x <= 0f else x >= 0f) return@drawWithContent
+    val bottom = (size.height - bottomInsetPx).coerceAtLeast(0f)
+    val path = Path().apply {
+        fillType = PathFillType.EvenOdd
+        addRoundRect(RoundRect(0f, 0f, size.width, bottom, cornerPx, cornerPx))
+        addRoundRect(RoundRect(x, 0f, size.width + x, bottom, cornerPx, cornerPx))
+    }
+    clipPath(path) { this@drawWithContent.drawContent() }
 }
 
 @OptIn(ExperimentalFoundationApi::class)

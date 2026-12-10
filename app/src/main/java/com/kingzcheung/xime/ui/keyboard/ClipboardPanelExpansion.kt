@@ -37,6 +37,8 @@ internal class ClipboardPanelExpansion(
         private set
     var isInMotion by mutableStateOf(false)
         private set
+    /** 手指正按着拖（窗口要跟着手指长/缩）；回弹和展开的动画期间窗口一次到终点。 */
+    val isDragging: Boolean get() = drag != null
     private var motionGeneration = 0L
     private var expandedTarget = false
     private var animation: Job? = null

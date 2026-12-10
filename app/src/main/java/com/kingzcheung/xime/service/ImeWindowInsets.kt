@@ -45,6 +45,11 @@ internal class ImeNavigationUnderlay : android.graphics.drawable.Drawable() {
     }
 
     override fun draw(canvas: android.graphics.Canvas) {
+        if (coverTop && card == null) {
+            // 面板开着时还没量到卡片：整窗先铺上，别在长高的那一帧露出宿主应用。
+            canvas.drawRect(bounds.left.toFloat(), bounds.top.toFloat(), bounds.right.toFloat(), bounds.bottom.toFloat(), paint)
+            return
+        }
         val area = card ?: return
         if (coverTop && area.bottom > bounds.top) {
             // 卡片底边封顶：面板自己的卡片压在它上面，铺多出来的高度不会盖到卡片以下的圆角。
