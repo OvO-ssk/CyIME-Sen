@@ -22,7 +22,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.geometry.CornerRadius
@@ -926,7 +926,7 @@ internal fun ClipboardBoardView(
                     clipboardAutoCardLines(stableRecordsHeight, cardTextPercent, density.fontScale, list) else cardMaxLines
                 @Composable
                 fun RecordCard(card: ClipboardCard, fixedRecords: Boolean, previewHeight: Dp?, modifier: Modifier,
-                               divider: Boolean = false) {
+                               divider: Boolean = false, firstRow: Boolean = false) {
                     val chosen = card.key in selected
                     val cardDensity = if (cardTextPercent == 100) density
                         else androidx.compose.ui.unit.Density(density.density, density.fontScale * cardTextPercent / 100f)
@@ -991,17 +991,30 @@ internal fun ClipboardBoardView(
                         val cornerDp = if (compact) 8.dp else clipboardCardCorner(previewHeight == ClipboardPinnedRowHeight)
                         val shape = RoundedCornerShape(cornerDp)
                         val cornerPx = with(density) { cornerDp.toPx() }
+                        // 紧凑布局一条一行、上下都没有卡片框，露出层就画成一块方角色带（圆角只留在卡片
+                        // 自己的裁剪上），这样色带的上下边是直的，能一路顶到上下两条分割线（用户 12-10）。
+                        val bandCornerPx = if (compact) 0f else cornerPx
                         // 紧凑布局每条卡片下面还有一条分隔线，也在这一格的范围内：露出层要把它让出来，
                         // 否则底色会盖住分隔线（用户 12-10）。
                         val dividerPx = with(density) { if (compact && divider) .5.dp.toPx() else 0f }
+                        // 相邻两条之间还留着 6dp 行距（见 records 里的 verticalItemSpacing）：色带要往上
+                        // 补出这段行距，恰好贴上一条的分割线；每栏第一条上面没有线，不补（用户 12-10）。
+                        val rowGapPx = with(density) { 6.dp.toPx() }
+                        val topOutsetPx = if (compact && !firstRow) rowGapPx else 0f
                         // 右滑收藏：星星黄的底只铺在卡片右移后空出来的那一块（跟着卡片边界走），
                         // 高度和形状与卡片完全一致（多行卡片也不会高出/矮一截）；卡片本身是半透明的，
                         // 底下整片铺黄会透出来（用户 12-06 截图）。提示文字一直靠左，卡片滑过来时被它的
                         // 左边界裁掉，看着就是文字跟着卡片一起动。
                         if (isText && !selecting) {
                             Box(Modifier.matchParentSize()
-                                .clipOutsideCard(cornerPx, dividerPx, forward = true) { swipeX }
-                                .drawBehind { drawRect(ClipboardFavoriteYellow, size = size) }) {
+                                .clipOutsideCard(bandCornerPx, dividerPx, topOutsetPx, forward = true) { swipeX }
+                                .drawBehind {
+                                    // 往上多画 topOutset 那一截（紧凑布局贴到上一条的分割线），
+                                    // 底下让出分隔线。露出的部分本来就被裁成「这一格减卡片」，
+                                    // 卡片盖着的地方一点都看不到。
+                                    drawRect(ClipboardFavoriteYellow, Offset(0f, -topOutsetPx),
+                                        Size(size.width, (size.height - dividerPx + topOutsetPx).coerceAtLeast(0f)))
+                                }) {
                                 Row(Modifier.fillMaxSize().padding(start = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
                                     Text(if (favorite) "取消收藏" else "收藏", color = Color.White,
@@ -1010,25 +1023,37 @@ internal fun ClipboardBoardView(
                                 }
                             }
                         }
-                        // 左滑后露出的三项快捷键：和收藏黄底一样贴在文字条后面，只画卡片移开后露出的那一条，
-                        // 形状用同一个圆角（右侧上下两角跟文字条一致，不会再顶出方角）；没滑动时整块
-                        // 被文字条盖住，看不到（文字条是半透明毛玻璃，整片铺设会透出色块，用户 12-06）。
+                        // 左滑后露出的三项快捷键：和收藏黄底一样贴在文字条后面，只画卡片移开后露出的那一条。
+                        // 三块底色直接按三个等宽方块画，左边再多让出一个圆角宽度 —— 卡片是圆角的，直角切边
+                        // 接不上那道弧，接缝处会留一深色月牙（用户 12-10 红框）；多让出来的那一截被卡片
+                        // 自己盖住，只有圆角缺口那一点会露出来，正好把月牙填平。
                         if (isText && !selecting) {
+                            val buttonWidthPx = revealWidthPx / 3f
                             Box(Modifier.matchParentSize()
-                                .clipOutsideCard(cornerPx, dividerPx, forward = false) { swipeX }) {
+                                .clipOutsideCard(bandCornerPx, dividerPx, topOutsetPx, forward = false) { swipeX }
+                                .drawBehind {
+                                    val top = -topOutsetPx
+                                    val height = (size.height - dividerPx + topOutsetPx).coerceAtLeast(0f)
+                                    val left = size.width - revealWidthPx - cornerPx
+                                    drawRect(ClipboardSwipePinColor, Offset(left, top), Size(buttonWidthPx, height))
+                                    drawRect(ClipboardSwipeSplitColor, Offset(left + buttonWidthPx, top),
+                                        Size(buttonWidthPx, height))
+                                    drawRect(ClipboardSwipeDeleteColor, Offset(left + 2 * buttonWidthPx, top),
+                                        Size((size.width - left - 2 * buttonWidthPx).coerceAtLeast(0f), height))
+                                }) {
                                 Row(Modifier.align(Alignment.CenterEnd).width(revealWidth).fillMaxHeight()) {
                                     @Composable
-                                    fun SwipeButton(label: String, background: Color, onClick: () -> Unit) {
-                                        Box(Modifier.weight(1f).fillMaxHeight().background(background)
+                                    fun SwipeButton(label: String, onClick: () -> Unit) {
+                                        Box(Modifier.weight(1f).fillMaxHeight()
                                             .clickable(role = Role.Button, onClickLabel = label) {
                                                 onClick(); collapse()
                                             }, contentAlignment = Alignment.Center) {
                                             Text(label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                                         }
                                     }
-                                    SwipeButton("置顶", ClipboardSwipePinColor) { pinAction() }
-                                    SwipeButton("分词", ClipboardSwipeSplitColor) { splitAction() }
-                                    SwipeButton("删除", ClipboardSwipeDeleteColor) { deleteAction() }
+                                    SwipeButton("置顶") { pinAction() }
+                                    SwipeButton("分词") { splitAction() }
+                                    SwipeButton("删除") { deleteAction() }
                                 }
                             }
                         }
@@ -1210,7 +1235,9 @@ internal fun ClipboardBoardView(
                                     placementSpec = keyboardPanelMotion(pinsActuallyExpanded),
                                     fadeOutSpec = keyboardPanelMotion(false)),
                                 // 紧凑布局：每两条之间一条细横线，最后一条不画。
-                                divider = index < records.lastIndex)
+                                divider = index < records.lastIndex,
+                                // 每栏第一条：露出层不用往上补行距（上面没有分割线）。
+                                firstRow = index == 0)
                         }
                     }
                     // 多选时每一栏前面一行自己的全选圈（用户 11-11）。
@@ -1547,30 +1574,35 @@ private fun CompactClipboardFilter(label: String, isSelected: Boolean, onClick: 
 
 /**
  * 左滑/右滑露出来的底色只画「卡片不在」的那一块：
- * 按当前的拖动位移，用「这一格的圆角矩形」减去「卡片自己的圆角矩形」。
+ * 按当前的拖动位移，用「这一格的形状」减去「卡片自己的形状」。
  *
  * 原来是把整条色块按卡片的直角边缘切开（clipRect），卡片的圆角是往里收的弧线，
  * 直角切边接不上弧线，接缝处就留出一道深色月牙，看着像卡片被啃掉一个角（用户 12-10 红框）。
  * 这里把卡片整块挖掉，弧线外面的缺口一并被底色填上，接缝就严丝合缝。
  *
+ * 注意必须用 Difference（「这一格」减「卡片」），不能用 EvenOdd 的异或：右滑时卡片被推到
+ * 本格右边界之外，异或会把「只有卡片、没有这一格」的那部分也算成要画的区域，结果卡片
+ * 右上、右下两个圆角被啃出的缺口反而被涂上一块黄色（用户 12-10 右滑右侧出黄底）。
+ *
  * @param forward true 只画右滑（卡片右移、露左边）的那一侧，false 只画左滑露出的那一侧。
  * @param bottomInsetPx 这一格底部不属于卡片的部分（紧凑布局的分隔线），让出来不盖住。
+ * @param topOutsetPx 往上多画多少（紧凑布局要把这 6dp 行距补上，才贴得到上一条的分割线）。
  */
 private fun Modifier.clipOutsideCard(
     cornerPx: Float,
     bottomInsetPx: Float,
+    topOutsetPx: Float = 0f,
     forward: Boolean,
     offset: () -> Float,
 ): Modifier = drawWithContent {
     val x = offset()
     if (if (forward) x <= 0f else x >= 0f) return@drawWithContent
-    val bottom = (size.height - bottomInsetPx).coerceAtLeast(0f)
-    val path = Path().apply {
-        fillType = PathFillType.EvenOdd
-        addRoundRect(RoundRect(0f, 0f, size.width, bottom, cornerPx, cornerPx))
-        addRoundRect(RoundRect(x, 0f, size.width + x, bottom, cornerPx, cornerPx))
-    }
-    clipPath(path) { this@drawWithContent.drawContent() }
+    val top = -topOutsetPx
+    val bottom = (size.height - bottomInsetPx).coerceAtLeast(top)
+    val cell = Path().apply { addRoundRect(RoundRect(0f, top, size.width, bottom, cornerPx, cornerPx)) }
+    val card = Path().apply { addRoundRect(RoundRect(x, top, size.width + x, bottom, cornerPx, cornerPx)) }
+    val region = Path().apply { op(cell, card, PathOperation.Difference) }
+    clipPath(region) { this@drawWithContent.drawContent() }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -1614,6 +1646,23 @@ private fun ClipboardRecordCard(
         .combinedClickable(role = if (selecting) Role.Checkbox else Role.Button,
             onClick = onClick, onLongClick = onLongClick,
             onLongClickLabel = if (selecting) "切换选择" else "更多操作")) {
+        // 多选时左上角有个 (o) 角标（见文件末尾的 Badge，从 4dp 起、20dp 宽），它压在文字和
+        // 前面那排⭐🔒上很难看：文字和图标一起让开 28dp，多出来的那几个图标再往后顺延（用户 12-10）。
+        val iconCount = (if (favorite) 1 else 0) + (if (pinned) 1 else 0)
+        val iconStart = if (selecting) 30.dp else 6.dp
+        // 一个 15dp 图标 + 4dp 间隔；两个再加中间 3dp 的间距。
+        val iconSpan = when (iconCount) {
+            2 -> 32.dp
+            1 -> 20.dp
+            else -> 0.dp
+        }
+        val textStart = when {
+            selecting -> if (iconCount == 0) 28.dp else iconStart + iconSpan
+            iconCount >= 2 -> 40.dp
+            iconCount == 1 -> 26.dp
+            compact -> 12.dp
+            else -> 8.dp
+        }
         when (card) {
             is ClipboardCard.Text -> {
                 // 收藏的⭐和置顶的锁排成一小排（用户 12-06）：两个都显示时不再叠在一起，
@@ -1623,7 +1672,7 @@ private fun ClipboardRecordCard(
                     Row(
                         modifier = Modifier
                             .align(if (onOneLine) Alignment.CenterStart else Alignment.TopStart)
-                            .padding(start = 6.dp, top = if (onOneLine) 0.dp else 11.dp),
+                            .padding(start = iconStart, top = if (onOneLine) 0.dp else 11.dp),
                         horizontalArrangement = Arrangement.spacedBy(3.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -1647,14 +1696,7 @@ private fun ClipboardRecordCard(
                             else -> 0.dp
                         })
                         .wrapContentHeight(Alignment.CenterVertically)
-                        .padding(start = when {
-                            selecting -> if (pinned) 28.dp else 8.dp
-                            // 一个图标 15dp、两个再加 3dp 间隔，文字从图标右边 4dp 起。
-                            (if (favorite) 1 else 0) + (if (pinned) 1 else 0) >= 2 -> 40.dp
-                            favorite || pinned -> 26.dp
-                            compact -> 12.dp
-                            else -> 8.dp
-                        },
+                        .padding(start = textStart,
                             // 右侧只给 (ˇ) 留一点位置（作者加的「⋯」按钮已按用户 12-06 要求去掉，长按仍出菜单）。
                             end = when {
                                 compact -> 26.dp
