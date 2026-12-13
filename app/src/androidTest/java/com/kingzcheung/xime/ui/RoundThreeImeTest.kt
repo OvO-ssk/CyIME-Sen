@@ -467,7 +467,7 @@ class RoundThreeImeTest {
                 pasted == clipboardText
             }
             // consumed 标记通过 Room Flow 异步回到工具栏；输入框收到文字不代表数据库已完成。
-            rule.waitUntil(5000) { rule.onAllNodesWithContentDescription("返回工具栏").fetchSemanticsNodes().isEmpty() }
+            rule.waitUntil(5000) { rule.onAllNodesWithContentDescription("关闭刚复制的内容").fetchSemanticsNodes().isEmpty() }
             screenshot("audit-clipboard-pasted")
             // 同一段原文再次复制，应重新出现预览并能继续完整粘贴。
             com.kingzcheung.xime.clipboard.ClipboardManager.getInstance(context).addItem(clipboardText)
@@ -478,7 +478,7 @@ class RoundThreeImeTest {
                 rule.runOnUiThread { pasted = editor.text.toString() }
                 pasted == clipboardText + clipboardText
             }
-            rule.waitUntil(5000) { rule.onAllNodesWithContentDescription("返回工具栏").fetchSemanticsNodes().isEmpty() }
+            rule.waitUntil(5000) { rule.onAllNodesWithContentDescription("关闭刚复制的内容").fetchSemanticsNodes().isEmpty() }
 
 
         } catch (failure: Throwable) {

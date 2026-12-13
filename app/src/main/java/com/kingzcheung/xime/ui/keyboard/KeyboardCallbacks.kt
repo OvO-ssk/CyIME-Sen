@@ -191,6 +191,8 @@ data class KeyboardCallbacks(
     val onDismissInlineSuggestions: (() -> Unit)? get() = clipboard.onDismissInlineSuggestions
     val onClipboardSelect: ((String) -> Unit)? get() = clipboard.onClipboardSelect
     val onClipboardPartSelect: ((String, String) -> Unit)? get() = clipboard.onClipboardPartSelect
+    val onClipboardPartCompose: ((String) -> Unit)? get() = clipboard.onClipboardPartCompose
+    val onClipboardPartComposeDone: (() -> Unit)? get() = clipboard.onClipboardPartComposeDone
     val onClipboardRecordCommitted: (() -> Unit)? get() = clipboard.onClipboardRecordCommitted
     val onClipboardImageSelect: ((com.kingzcheung.xime.clipboard.ClipboardImage) -> Unit)? get() = clipboard.onClipboardImageSelect
     val onClipboardImageShare: ((com.kingzcheung.xime.clipboard.ClipboardImage, String?) -> Unit)? get() = clipboard.onClipboardImageShare
@@ -410,6 +412,10 @@ data class ClipboardCallbacks(
     val onClipboardSelect: ((String) -> Unit)? = null,
     /** 剪贴板分词面板里选好的几段上屏（text, 原来那条剪贴板）：按粘贴上屏，不算打字。 */
     val onClipboardPartSelect: ((String, String) -> Unit)? = null,
+    /** 分词面板里选中/取消选中：把已选的几段临时写到输入框（组合区，带下划线），还没落字（用户 12-06）。 */
+    val onClipboardPartCompose: ((String) -> Unit)? = null,
+    /** 离开分词面板：临时上屏的那几段落成正文，下划线消失。 */
+    val onClipboardPartComposeDone: (() -> Unit)? = null,
     /** A clipboard record (text or picture) was put into the text from the clipboard board. */
     val onClipboardRecordCommitted: (() -> Unit)? = null,
     val onClipboardImageSelect: ((com.kingzcheung.xime.clipboard.ClipboardImage) -> Unit)? = null,

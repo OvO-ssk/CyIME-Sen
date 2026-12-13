@@ -125,8 +125,8 @@ android {
         testInstrumentationRunner = if (providers.gradleProperty("uiRenderingOnly").orNull == "true")
             "com.kingzcheung.xime.ui.UiRenderingTestRunner" else "androidx.test.runner.AndroidJUnitRunner"
 
-        // NDK 配置：ABI 只由下面的 splits 决定（两边同时设 ABI 会冲突），
-        // 只出 arm64-v8a 时 CMake 也就只编这一个架构。
+        // ABI 由下方 splits.abi 统一控制（只 arm64-v8a）；AGP 不允许此处再设 ndk.abiFilters，
+        // 只编一个架构时 CMake 也就只产这一份。
 
         // 构建信息
         buildConfigField("String", "GIT_HASH", "\"${getGitHash()}\"")
@@ -289,7 +289,7 @@ android {
         checkDependencies = true
     }
 
-    // 分架构打包
+    // 分架构打包：只产出 arm64-v8a
     splits {
         abi {
             isEnable = true

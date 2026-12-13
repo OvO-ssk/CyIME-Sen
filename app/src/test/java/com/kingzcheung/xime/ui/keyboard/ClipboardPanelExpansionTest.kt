@@ -33,6 +33,27 @@ class ClipboardPanelExpansionTest {
         }
     }
 
+    @Test fun clipboardOpensAtFortySevenPercentWhileOthersKeepKeyboardHeight() {
+        assertTrue(clipboardOpensRaised(overlay(OverlayRoute.Clipboard(0))))
+        // 点分词进入拆词页时保持剪贴板的 47%/80%，返回剪贴板也不重建面板。
+        assertTrue(clipboardOpensRaised(overlay(OverlayRoute.SplitWords("文字"))))
+        assertFalse(clipboardOpensRaised(overlay(OverlayRoute.ToolbarCustomize)))
+        assertFalse(clipboardOpensRaised(main))
+        // 800dp screen, 280dp keyboard: opening the clipboard starts at 47% (376dp),
+        // the keyboard and other panels stay at 280dp, and the pull-up cap stays 80% (640dp).
+        assertEquals(ClipboardPanelBounds(376, 640),
+            clipboardPanelBounds(280, 800, 0, raised = true))
+        assertEquals(ClipboardPanelBounds(280, 640),
+            clipboardPanelBounds(280, 800, 0, raised = false))
+        // Never shrink a keyboard that is already taller than 47%.
+        assertEquals(ClipboardPanelBounds(500, 640),
+            clipboardPanelBounds(500, 800, 0, raised = true))
+        // Reserved space still clamps the 47% start inside the available area.
+        val reserved = clipboardPanelBounds(280, 800, 600, raised = true)
+        assertEquals(200, reserved.collapsed)
+        assertEquals(200, reserved.expanded)
+    }
+
     @Test fun heightReservesBarsPaddingAndFloatingOffset() {
         assertEquals(ClipboardPanelBounds(280, 640), clipboardPanelBounds(280, 800, 0))
         assertEquals(ClipboardPanelBounds(280, 640), clipboardPanelBounds(280, 800, 80))

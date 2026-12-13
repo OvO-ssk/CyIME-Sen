@@ -48,6 +48,23 @@ internal fun Modifier.keyboardOverlayBackground(background: Color): Modifier {
         .then(if (glass.enabled) Modifier.background(background.copy(alpha = .9f)) else Modifier)
 }
 
+/**
+ * 剪贴板、分词这两块整幅面板在玻璃下也自己画一层实心底（用户 12-06）。
+ *
+ * 它们打开时占 47%（上拉到 80%），收起的瞬间窗口先缩回键盘高度，而背后那层窗口模糊要晚一帧才
+ * 跟着缩：那一帧里面板位置会留下一块模糊「遮罩」和剪贴板内容的残影，看着像遮罩和实体不同步。
+ * 面板画实心、背后不再需要模糊（Service 里同时把模糊窗口关掉），收起就是干净的一帧。
+ * 图片、渐变主题照旧透出整块背景，否则面板顶和工具栏接不上（同 [panelSeesKeyboardBackground]）。
+ */
+@Composable
+internal fun Modifier.solidPanelBackground(fallback: Color): Modifier {
+    val glass = LocalKeyboardInputPreferences.current.frostedGlass
+    if (!glass.enabled) return this
+    val themeBackground = KeyboardThemes.getRenderingScheme(SettingsPreferences.getKeyboardTheme(LocalContext.current)).keyboardBackground
+    if (themeBackground?.type == "gradient" || themeBackground?.type == "image") return this
+    return background(fallback.copy(alpha = 1f))
+}
+
 /** Card, text and dim colors for an opaque card over the keyboard (confirmations, record actions). */
 internal data class KeyboardCardColors(val card: Color, val text: Color, val scrim: Color)
 

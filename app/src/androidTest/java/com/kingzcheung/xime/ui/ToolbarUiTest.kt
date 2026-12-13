@@ -183,14 +183,15 @@ class ToolbarUiTest {
                 )
             }
         }
-        val back = rule.onNodeWithContentDescription("返回工具栏")
         val text = rule.onNodeWithText("复制的内容")
         val open = rule.onNodeWithContentDescription("打开剪贴板")
-        assertTrue(back.fetchSemanticsNode().boundsInRoot.right < text.fetchSemanticsNode().boundsInRoot.left)
+        val close = rule.onNodeWithContentDescription("关闭刚复制的内容")
+        // 用户 12-07：正文占满整行，右边依次是打开剪贴板、分词、关闭。
         assertTrue(text.fetchSemanticsNode().boundsInRoot.right <= open.fetchSemanticsNode().boundsInRoot.left)
+        assertTrue(open.fetchSemanticsNode().boundsInRoot.right <= close.fetchSemanticsNode().boundsInRoot.left)
         text.performClick()
         open.performClick()
-        back.performClick()
+        close.performClick()
         rule.runOnIdle { assertEquals(listOf("paste:0", "open", "dismiss"), events) }
     }
 

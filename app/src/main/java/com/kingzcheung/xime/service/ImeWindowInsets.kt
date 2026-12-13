@@ -27,6 +27,17 @@ internal class ImeNavigationUnderlay : android.graphics.drawable.Drawable() {
 
     private var card: android.graphics.Rect? = null
 
+    /**
+     * 剪贴板、分词面板打开时（占 47%，可上拉到 80%）整窗铺底色（用户 12-10 选 B：实心色铺满）。
+     *
+     * 面板高度是逐帧长上去的，窗口比 Compose 的内容早一帧变高：那一两帧里多出来的上半截还是空的，
+     * 玻璃主题下窗口底又是透明的，就露出宿主应用 —— 深色主题下看着像"上半部分闪一下黑"。
+     * 面板这时本来就是实心底（[com.kingzcheung.xime.ui.keyboard.solidPanelBackground]），
+     * 把同一块颜色铺在这段高度上，空出来的帧就是面板底色。
+     * 只铺到卡片底边：卡片以下（导航条、圆角）照旧走原来的兜底/透明规则。
+     */
+    var coverTop: Boolean = false
+
     fun setCard(value: android.graphics.Rect?) {
         if (card == value) return
         card = value?.let { android.graphics.Rect(it) }
@@ -34,7 +45,15 @@ internal class ImeNavigationUnderlay : android.graphics.drawable.Drawable() {
     }
 
     override fun draw(canvas: android.graphics.Canvas) {
+        // 没量到卡片就什么都不铺。这里原来有一句「面板开着先整窗铺上」，但剪贴板展开时窗口就是全屏高，
+        // bounds 等于整屏 —— 面板只占下半截、上半截本该透出宿主应用，整窗铺就成了满屏一块色
+        // （浅色主题白、深色主题黑，用户 12-11 截图）。宁可空一帧，也不能整屏涂死。
         val area = card ?: return
+        if (coverTop && area.bottom > bounds.top) {
+            // 卡片底边封顶：面板自己的卡片压在它上面，铺多出来的高度不会盖到卡片以下的圆角。
+            val coverBottom = area.bottom.coerceAtMost(bounds.bottom).toFloat()
+            canvas.drawRect(bounds.left.toFloat(), bounds.top.toFloat(), bounds.right.toFloat(), coverBottom, paint)
+        }
         if (area.isEmpty || area.bottom <= bounds.top || area.bottom >= bounds.bottom) return
         canvas.drawRect(area.left.toFloat(), area.bottom.toFloat(), area.right.toFloat(), bounds.bottom.toFloat(), paint)
     }

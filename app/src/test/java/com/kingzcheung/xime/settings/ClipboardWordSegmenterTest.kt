@@ -42,4 +42,19 @@ class ClipboardWordSegmenterTest {
         assertEquals(text, tokens.joinToString(""))
         assertEquals(listOf("你好", " ", "world", " ", "123", "\n", "😀", "𠀀", "！"), tokens)
     }
+
+    /** 索引按「翻过符号位的哈希」排序后二分查找：正负哈希都要找得到（用户 12-06 改成索引查词）。 */
+    @Test fun indexFindsEveryWordWhateverTheHashSign() {
+        val words = LinkedHashMap<String, Double>()
+        // 一千六百个两字词：哈希有正有负，排序/查找必须都正确。
+        for (high in 0x4E00..0x4E00 + 39) for (low in 0x4E00..0x4E00 + 39) {
+            words[String(Character.toChars(high)) + String(Character.toChars(low))] = (high * 7 + low).toDouble()
+        }
+        words["今天天气"] = 1234.5
+        val index = ClipboardWordSegmenter.indexOf(words, 1e9)
+        words.forEach { (word, frequency) ->
+            assertEquals("找不到 $word", frequency.toFloat().toDouble(), index.frequency(word)!!, 0.0)
+        }
+        assertEquals(null, index.frequency("没有这个词"))
+    }
 }

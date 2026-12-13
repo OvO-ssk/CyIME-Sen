@@ -51,6 +51,9 @@ import com.kingzcheung.xime.clipboard.CLIPBOARD_SHOW_IN_BAR_KEY
 import com.kingzcheung.xime.clipboard.clipboardShowsInCandidateBar
 import com.kingzcheung.xime.ui.menubar.CLIPBOARD_CARD_TEXT_SIZE_CHOICES
 import com.kingzcheung.xime.ui.menubar.CLIPBOARD_CARD_TEXT_SIZE_KEY
+import com.kingzcheung.xime.ui.menubar.CLIPBOARD_CARD_LAYOUT_KEY
+import com.kingzcheung.xime.ui.menubar.ClipboardCardLayout
+import com.kingzcheung.xime.ui.menubar.clipboardCardLayout
 import com.kingzcheung.xime.ui.menubar.CLIPBOARD_CLOSE_AFTER_PASTE_KEY
 import com.kingzcheung.xime.ui.menubar.CLIPBOARD_PASTE_TO_TOP_KEY
 import com.kingzcheung.xime.ui.menubar.clipboardCardTextPercent
@@ -126,7 +129,11 @@ fun ClipboardPanelSettingsContent(onBack: () -> Unit, onNavigateToGroups: () -> 
 private fun ClipboardLookSettings(onNavigateToGroups: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("clipboard_board", Context.MODE_PRIVATE) }
-    var list by remember { mutableStateOf(migrateClipboardDisplayPrefs(prefs)) }
+    // 文字固定一条一横排（用户 12-05），所以这里只剩「常规 / 紧凑」两种卡片样子。
+    var layout by remember {
+        mutableStateOf(clipboardCardLayout(prefs.getString(CLIPBOARD_CARD_LAYOUT_KEY, null)))
+    }
+    // 上游 1.16.11 的「列表文字预览」：列表恒定，但每条预览几行仍可调。
     var listPreviewLines by remember { mutableStateOf(clipboardListPreviewLines(prefs.getInt(CLIPBOARD_LIST_PREVIEW_LINES_KEY, 1))) }
     var textPercent by remember { mutableStateOf(clipboardCardTextPercent(prefs.getInt(CLIPBOARD_CARD_TEXT_SIZE_KEY, 100))) }
     val groups by remember(context) { ClipboardGroupStore.getInstance(context) }.state.collectAsState()
@@ -136,7 +143,6 @@ private fun ClipboardLookSettings(onNavigateToGroups: () -> Unit) {
     var photosWanted by remember { mutableStateOf(images.recentPhotosWanted()) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         images.refresh()
-        list = prefs.getBoolean(CLIPBOARD_LIST_LAYOUT_KEY, false)
         listPreviewLines = clipboardListPreviewLines(prefs.getInt(CLIPBOARD_LIST_PREVIEW_LINES_KEY, 1))
         photosWanted = images.recentPhotosWanted()
     }
@@ -147,16 +153,17 @@ private fun ClipboardLookSettings(onNavigateToGroups: () -> Unit) {
     }
     SettingsSection(title = "外观", searchKey = "剪贴板外观", content = {
         Box(Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp)) {
-            ClipboardLivePreview(textPercent, list, recent, listPreviewLines)
+            ClipboardLivePreview(textPercent, true, recent, listPreviewLines)
         }
-        SettingsChoiceRow("排列", if (list) "一条一行，图片排成一排左右滑" else "按宽度分几列，长文字多露几行") {
-            SettingsSegmented(listOf(false, true), list, { if (it) "列表" else "平铺" }, "clipboard-layout-choice",
-                key = { if (it) "list" else "grid" }) {
-                list = it
-                prefs.edit().putBoolean(CLIPBOARD_LIST_LAYOUT_KEY, it).apply()
+        SettingsChoiceRow("布局", "记录怎么排列：卡片，还是一条一行") {
+            SettingsSegmented(ClipboardCardLayout.entries, layout, { it.label.removeSuffix("布局") },
+                "clipboard-card-layout", key = { it.key }) {
+                layout = it
+                prefs.edit().putString(CLIPBOARD_CARD_LAYOUT_KEY, it.key).apply()
             }
         }
-        if (list) {
+        // 文字固定一条一横排，所以「列表文字预览」没有开关，直接列出来。
+        run {
             val detail = if (listPreviewLines == 8) "按当前卡片高度和字号自动多行显示"
             else "每条记录最多显示 $listPreviewLines 行，短内容仍只占一行"
             SettingsChoiceRow("列表文字预览", detail) {
@@ -215,7 +222,7 @@ private fun ClipboardLookSettings(onNavigateToGroups: () -> Unit) {
             subtitle = "分类和自建分组",
             onClick = onNavigateToGroups,
             showArrow = true,
-            status = groups.groups.size.takeIf { it > 0 }?.let { "$it 个" },
+            status = groups.ownGroups.size.takeIf { it > 0 }?.let { "$it 个" },
         )
     })
 }

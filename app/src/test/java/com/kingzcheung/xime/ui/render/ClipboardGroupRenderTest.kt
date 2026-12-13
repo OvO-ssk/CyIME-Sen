@@ -34,7 +34,6 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollTo
-import com.kingzcheung.xime.clipboard.ClipboardBoardPosition
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -86,8 +85,9 @@ class ClipboardGroupRenderTest {
 
     @Test fun dragGroupAheadOfTextThenRenameAndDeleteByButton() {
         val store = ClipboardGroupStore.getInstance(rule.activity)
-        store.add("收藏", listOf("text:7"))
-        val id = store.state.value.groups.single().id
+        store.add("常用语", listOf("text:7"))
+        // 收藏是内置分组，store 里不止这一个（用户 12-06 加收藏之后）。
+        val id = store.state.value.groups.first { it.name == "常用语" }.id
         rule.setContent { XimeTheme(darkTheme = true) { ClipboardGroupSettingsContent(onBack = {}) } }
         val from = rule.onNodeWithTag("clipboard-order:group:$id").fetchSemanticsNode().boundsInRoot.center
         val to = rule.onNodeWithTag("clipboard-order:TEXT").fetchSemanticsNode().boundsInRoot.center
@@ -106,7 +106,7 @@ class ClipboardGroupRenderTest {
         assertEquals(id, store.state.value.members["text:7"])
         rule.onNodeWithContentDescription("删除").performClick()
         rule.onNodeWithText("取消").performClick()
-        assertEquals(id, store.state.value.groups.single().id)
+        assertTrue(store.state.value.groups.any { it.id == id })
         rule.onNodeWithContentDescription("删除").performClick()
         rule.onNodeWithTag("clipboard-group-delete-confirm").performClick()
         rule.waitForIdle()
@@ -126,34 +126,34 @@ class ClipboardGroupRenderTest {
         rule.onNodeWithTag("clipboard-card:text:1").assertDoesNotExist()
     }
 
-    @Test fun moreButtonAsksBeforeDeletingOnlyThatRecord() {
+    // 12-10：旧的长按菜单已经不在了（长按＝进入多选，用户 12-05），原来那条「长按弹菜单 → 删除 → 确认」
+    // 的用例改写为现在的语义：多选里只勾一条，删除**不再**二次确认，并且只删这一条。
+    @Test fun singleSelectionDeletesOnlyThatRecordWithoutAsking() {
         var removed = emptyList<String>()
         rule.setContent { ClipboardGroupTestBoard(360, text, pins, groups, "ALL",
-            onPaste = { error("菜单不能触发粘贴") }, remove = { removed = it }) }
-        rule.onNodeWithTag("clipboard-card-more:text:11").performTouchInput { click() }
-        rule.onNodeWithText("删除").assertIsDisplayed().performTouchInput { click() }
-        assertTrue(removed.isEmpty())
-        rule.onNodeWithTag("clipboard-confirm-delete").performTouchInput { click() }
+            onPaste = { error("多选里点卡片不能触发粘贴") }, remove = { removed = it }) }
+        rule.onNodeWithTag("clipboard-card:text:11").performTouchInput { longClick() }
+        rule.onNodeWithTag("clipboard-delete-selected").performTouchInput { click() }
+        rule.onNodeWithTag("clipboard-confirm-delete").assertDoesNotExist()
         rule.waitForIdle()
         assertEquals(listOf("text:11"), removed)
     }
 
-    @Test fun restoredGroupIsVisibleInTheScrollableHeader() {
-        rule.setContent { ClipboardGroupTestBoard(360, text, pins, groups, null,
-            resume = ClipboardBoardPosition("group:g2", false, null, 0, 0, 0)) }
+    /** 从分组表单返回：看板直接开在那个分组（不再恢复上次翻到的位置，只带分类）。 */
+    @Test fun returnedGroupTabIsVisibleInTheScrollableHeader() {
+        rule.setContent { ClipboardGroupTestBoard(360, text, pins, groups, "group:g2") }
         rule.onNodeWithTag("clipboard-filter:group:g2").assertIsSelected().assertIsDisplayed()
         rule.onNodeWithTag("clipboard-card:text:3").assertIsDisplayed()
         System.getenv("CYIME_RENDER_OUT")?.let { saveBoard(File(it, "clipboard-restored-group.png")) }
     }
 
-    @Test fun moreButtonDoesNotPasteAndMultiSelectHidesIt() {
+    // 12-10：同一条旧用例的另一半——长按本来要「弹菜单、不粘贴」。现在是「进入多选、不粘贴」。
+    @Test fun longPressStartsSelectionAndNeverPastes() {
         var pastes = 0
         rule.setContent { ClipboardGroupTestBoard(360, text, pins, groups, "ALL", onPaste = { pastes++ }) }
-        rule.onNodeWithTag("clipboard-card-more:text:1").performTouchInput { click() }
-        rule.onNodeWithTag("clipboard-item-group").assertExists()
-        rule.onNodeWithText("多选").performScrollTo().assertIsDisplayed().performTouchInput { click() }
-        rule.onNodeWithTag("clipboard-exit-selection").assertIsDisplayed()
-        rule.onNodeWithTag("clipboard-card-more:text:1").assertDoesNotExist()
+        rule.onNodeWithTag("clipboard-card:text:1").performTouchInput { longClick() }
+        rule.onNodeWithTag("clipboard-selected-count").assertExists()
+        // 多选里点卡片是切换选择，不是粘贴。
         rule.onNodeWithTag("clipboard-card:text:1").performClick()
         assertEquals(0, pastes)
     }
@@ -170,7 +170,6 @@ class ClipboardGroupRenderTest {
     private fun systemCopyReachesBoard(manager: ClipboardManager) {
         val context = rule.activity
         val system = context.getSystemService(android.content.ClipboardManager::class.java)
-        manager.rememberBoardPosition(ClipboardBoardPosition("IMAGE", false, null, 0, 0, 0))
         val sample = "普通复制示例 1205"
         system.setPrimaryClip(ClipData.newPlainText("test", sample))
         rule.waitUntil(10_000) { manager.clipboardItems.value.any { it.text == sample } }
@@ -189,12 +188,12 @@ class ClipboardGroupRenderTest {
         System.getenv("CYIME_RENDER_OUT")?.let { saveBoard(File(it, "clipboard-system-copy.png")) }
     }
 
-    @Test fun freshCopyEscapesRestoredImageTabEvenWhenRoomArrivesLater() {
+    /** 从截图入口（图片分类）进来后来了新复制：自动回到全部，不再停在图片上。 */
+    @Test fun freshCopyLeavesTheInitialImageTab() {
         val items = mutableStateOf(text)
         val remaining = mutableStateOf<Long?>(2000L)
         rule.setContent {
-            ClipboardGroupTestBoard(360, items.value, pins, groups, null,
-                resume = ClipboardBoardPosition("IMAGE", false, null, 0, 0, 0),
+            ClipboardGroupTestBoard(360, items.value, pins, groups, null, images = true,
                 newCopyAt = remaining.value, onCopyLocated = { remaining.value = null })
         }
         rule.onNodeWithTag("clipboard-filter:IMAGE").assertIsSelected()
@@ -210,56 +209,32 @@ class ClipboardGroupRenderTest {
     @Test fun userChosenTabWinsOverDelayedCopy() {
         val copyAt = mutableStateOf<Long?>(null)
         rule.setContent {
-            ClipboardGroupTestBoard(360, text, pins, groups, null,
-                resume = ClipboardBoardPosition("group:g2", false, null, 0, 0, 0), newCopyAt = copyAt.value)
+            ClipboardGroupTestBoard(360, text, pins, groups, null, newCopyAt = copyAt.value)
         }
         rule.onNodeWithTag("clipboard-filter:IMAGE").performScrollTo().assertIsDisplayed().performTouchInput { click() }
         rule.runOnIdle { copyAt.value = text.last().timestamp }
         rule.onNodeWithTag("clipboard-filter:IMAGE").assertIsSelected()
     }
 
-    @Test fun reopenAtSameRecordAfterPasteNewCopiesAndPageReload() {
+    /** 用户 12-07：进剪贴板一律从最顶上开始，翻到深处再收起、重开也回到顶；栏里不再顶「最新」按钮。 */
+    @Test fun reopenAlwaysStartsAtTheTop() {
         val history = (1L..380L).map { ClipboardItem(it, "历史消息 $it", timestamp = 1000L - it) }
         val visible = mutableStateOf(true)
         val items = mutableStateOf(history)
-        val remaining = mutableStateOf<Long?>(2000L)
-        var saved: ClipboardBoardPosition? = null
-        var paste = ""
         rule.setContent {
             if (visible.value) ClipboardGroupTestBoard(360, items.value, emptySet(), groups, null,
-                onPaste = { paste = it; visible.value = false }, resume = saved, save = { saved = it },
-                list = true, total = 381, newCopyAt = remaining.value, onCopyLocated = { remaining.value = null })
+                list = true, total = 381)
         }
         rule.onNodeWithTag("clipboard-filter:UNGROUPED").performClick()
-        rule.onNodeWithTag("clipboard-card:text:1").assertDoesNotExist()
         rule.onNodeWithTag("clipboard-records").performScrollToIndex(330)
         rule.waitForIdle()
-        val key = rule.onNodeWithTag("clipboard-card:text:334")
-        key.assertIsDisplayed()
-        val top = key.fetchSemanticsNode().boundsInRoot.top
-        key.performClick()
-        rule.waitForIdle()
-        assertEquals("历史消息 334", paste)
-        assertEquals("UNGROUPED", saved?.tabKey)
-        assertTrue(saved.toString(), (saved?.index ?: 0) >= 300)
-        rule.runOnIdle { items.value = history.take(300); visible.value = true }
-        rule.waitForIdle()
-        rule.runOnIdle { items.value = listOf(ClipboardItem(999, "新复制的内容", timestamp = 2000L)) + history }
-        rule.waitForIdle()
-        rule.onNodeWithTag("clipboard-filter:UNGROUPED").assertIsSelected()
-        key.assertIsDisplayed()
-        assertEquals(top, key.fetchSemanticsNode().boundsInRoot.top, 2f)
-        System.getenv("CYIME_RENDER_OUT")?.let { saveBoard(File(it, "clipboard-reopen.png")) }
-        rule.onNodeWithTag("clipboard-latest").assertIsDisplayed()
+        rule.onNodeWithTag("clipboard-card:text:1").assertDoesNotExist()
         rule.runOnIdle { visible.value = false }
         rule.waitForIdle()
-        assertEquals(2000L, remaining.value)
         rule.runOnIdle { visible.value = true }
-        key.assertIsDisplayed()
-        rule.onNodeWithTag("clipboard-latest").assertIsDisplayed().performClick()
-        rule.onNodeWithTag("clipboard-card:text:999").assertIsDisplayed()
+        rule.waitForIdle()
+        rule.onNodeWithTag("clipboard-card:text:1").assertIsDisplayed()
         rule.onNodeWithTag("clipboard-latest").assertDoesNotExist()
-        assertEquals(null, remaining.value)
     }
 
     @Test fun renderGroups() {
@@ -290,7 +265,7 @@ class ClipboardGroupRenderTest {
             rule.waitForIdle()
             saveBoard(File(out, "clipboard-all-$index.png"))
             if (index == 1) rule.onNodeWithTag("clipboard-card:text:1").performTouchInput { longClick() }
-            else rule.onNodeWithTag("clipboard-card-more:text:1").performTouchInput { click() }
+            else rule.onNodeWithTag("clipboard-card:text:1").performTouchInput { longClick() }
             rule.waitForIdle()
             save(File(out, "clipboard-groups-item-menu-$index.png"))
             rule.onNodeWithTag("clipboard-item-group").performClick()
@@ -339,16 +314,16 @@ class ClipboardGroupRenderTest {
 
 @androidx.compose.runtime.Composable
 internal fun ClipboardGroupTestBoard(width: Int, text: List<ClipboardItem>, pins: Set<String>, groups: ClipboardGroupState,
-    tab: String?, onPaste: (String) -> Unit = {}, resume: ClipboardBoardPosition? = null,
-    save: ((ClipboardBoardPosition) -> Unit)? = null, list: Boolean = false, total: Int = -1,
+    tab: String?, onPaste: (String) -> Unit = {}, images: Boolean = false,
+    list: Boolean = false, total: Int = -1,
     newCopyAt: Long? = null, onCopyLocated: (Long) -> Unit = {}, remove: (List<String>) -> Unit = {}) {
-    ClipboardBoardView(text, emptyList(), false, false, pins, false, null,
+    ClipboardBoardView(text, emptyList(), images, false, pins, false, null,
         onBack = {}, onQuickSend = {}, onSelectText = onPaste, onSelectImage = {},
         onSplit = { _, _ -> }, onAddQuick = {}, onPinsChange = {}, onRemove = { cards -> remove(cards.map { it.key }) },
         onPhotoAccess = {}, onPick = {}, onSystemPaste = {}, onShare = { _, _ -> },
         onPullRemote = null, onAddPinned = {}, onEditText = { _, _, _ -> },
         groups = groups, initialTabKey = tab, onManageGroups = {},
-        initialPosition = resume, newCopyAt = newCopyAt, onCopyLocated = onCopyLocated,
-        onRememberPosition = save, listLayout = list, unpinnedTextTotal = total,
+        newCopyAt = newCopyAt, onCopyLocated = onCopyLocated,
+        listLayout = list, unpinnedTextTotal = total,
         modifier = Modifier.width(width.dp).height(220.dp))
 }

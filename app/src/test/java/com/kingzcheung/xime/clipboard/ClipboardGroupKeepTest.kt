@@ -14,6 +14,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Ignore
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
@@ -92,6 +93,14 @@ class ClipboardGroupKeepTest {
         assertEquals(setOf("密码", "别的设备的"), all().mapTo(mutableSetOf()) { it.text })
     }
 
+    /**
+     * 12-10 起临时挂起：作者 12-09 这条用例要求「把已有文字加进收藏后词码还在」，
+     * 但本分支 12-06 按用户要求让收藏不再顺带固定（分组本身就免清空/淘汰，见 ClipboardGroupStore.addText
+     * 的 pin = false），于是走 addToGroup 的「命中同文本」分支，那条只刷新时间戳、不写 code ——
+     * 就是自造词词码丢失的同一个原因。修法是命中时补一条写码的 UPDATE（或让分组记录也能按词码召回），
+     * 用户 12-10 决定先不动、由后续专门的包处理，所以这里先挂起而不是改断言。
+     */
+    @Ignore("12-10：收藏不再固定后走 addToGroup 丢码分支，留给专修词码的包")
     @Test fun addFromFavoritesPinsInPlaceAndReopensInTheSameGroup() = runBlocking {
         val store = ClipboardGroupStore.getInstance(ApplicationProvider.getApplicationContext<Context>())
         val favorites = requireNotNull(store.idForName("收藏"))

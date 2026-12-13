@@ -15,6 +15,7 @@ import com.kingzcheung.xime.clipboard.CLIPBOARD_LIST_PREVIEW_LINES_KEY
 import com.kingzcheung.xime.clipboard.CLIPBOARD_SHOW_IN_BAR_KEY
 import com.kingzcheung.xime.clipboard.CLIPBOARD_LIST_LAYOUT_KEY
 import com.kingzcheung.xime.clipboard.migrateClipboardDisplayPrefs
+import com.kingzcheung.xime.ui.menubar.CLIPBOARD_CARD_LAYOUT_KEY
 import com.kingzcheung.xime.ui.menubar.CLIPBOARD_CARD_TEXT_SIZE_KEY
 import com.kingzcheung.xime.ui.menubar.CLIPBOARD_CLOSE_AFTER_PASTE_KEY
 import com.kingzcheung.xime.ui.theme.XimeTheme
@@ -46,18 +47,20 @@ class ClipboardPanelSettingsTest {
     @Test fun everyClipboardSettingIsOnThePageAndWritesThePanelsValue() {
         prefs.edit().clear().commit()
         rule.setContent { XimeTheme(darkTheme = false) { ClipboardPanelSettingsContent(onBack = {}, onNavigateToGroups = {}) } }
-        listOf("排列", "文字大小", "最近图片", "剪贴板分组", "上屏后自动关闭剪贴板", "候选栏显示刚复制的内容", "保存", "数量上限", "保留时间").forEach {
+        listOf("布局", "文字大小", "最近图片", "剪贴板分组", "上屏后自动关闭剪贴板", "候选栏显示刚复制的内容", "保存", "数量上限", "保留时间").forEach {
             rule.onNodeWithText(it).performScrollTo()
         }
         // 12-07 去掉的三个数字档位不再出现。
         listOf("卡片显示行数", "图片高度", "显示几张图片").forEach { rule.onNodeWithText(it).assertDoesNotExist() }
         rule.onNodeWithTag("clipboard-live-preview").assertExists()
-        rule.onNodeWithTag("clipboard-layout-choice:list").performScrollTo().performClick()
+        // 文字固定一条一横排（用户 12-05），这一项换成了「常规 / 紧凑」两种卡片样子（用户 12-10）；
+        // 上游 1.16.11 的「列表文字预览」仍在，顺带验证它写进偏好。
+        rule.onNodeWithTag("clipboard-card-layout:compact").performScrollTo().performClick()
         rule.onNodeWithTag("clipboard-list-preview-lines:4").performScrollTo().performClick()
         rule.onNodeWithText("上屏后自动关闭剪贴板").performScrollTo().performClick()
         rule.onNodeWithText("候选栏显示刚复制的内容").performScrollTo().performClick()
         rule.waitForIdle()
-        assertEquals(true, prefs.getBoolean(CLIPBOARD_LIST_LAYOUT_KEY, false))
+        assertEquals("compact", prefs.getString(CLIPBOARD_CARD_LAYOUT_KEY, null))
         assertEquals(4, prefs.getInt(CLIPBOARD_LIST_PREVIEW_LINES_KEY, 1))
         assertFalse(prefs.getBoolean(CLIPBOARD_CLOSE_AFTER_PASTE_KEY, true))
         assertFalse(prefs.getBoolean(CLIPBOARD_SHOW_IN_BAR_KEY, true))

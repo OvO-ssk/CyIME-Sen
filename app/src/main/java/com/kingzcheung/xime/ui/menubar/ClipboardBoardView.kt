@@ -3,8 +3,10 @@ package com.kingzcheung.xime.ui.menubar
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.staggeredgrid.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -16,8 +18,22 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -50,6 +66,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.kingzcheung.xime.clipboard.*
 import com.kingzcheung.xime.ui.keyboard.*
+import com.kingzcheung.xime.util.WebSearch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -58,6 +75,15 @@ private data class ClipboardMenuAnchor(val bounds: Rect = Rect.Zero, val occupie
 
 /** Corner of a record card; the long-press highlight uses the same one so its outline matches the card. */
 internal fun clipboardCardCorner(oneLine: Boolean): Dp = if (oneLine) 10.dp else 12.dp
+/** 右滑收藏露出的底色：星星黄，配深棕字，深浅主题下都清楚。 */
+private val ClipboardFavoriteYellow = Color(0xFFFFC107)
+
+// 左滑露出的三个快捷键底色：用户 12-06 指定色值（原色偏淡，蓝/橙/红都提了饱和度）。
+// 三个都带 FF 不透明前缀，压在文字条后面才不透出毛玻璃色。rgb/cmyk/hsv 对照见注释，改色只改这里。
+private val ClipboardSwipePinColor = Color(0xFF4080FE)    // rgb(64,128,254)  cmyk(74,49,0,0)   hsv(219.8,74.8,99.6)
+private val ClipboardSwipeSplitColor = Color(0xFFFB9A4B)  // rgb(251,154,75)  cmyk(0,38,70,1)   hsv(26.9,70.1,98.4)
+private val ClipboardSwipeDeleteColor = Color(0xFFEA636A) // rgb(234,99,106)  cmyk(0,57,54,8)   hsv(356.9,57.7,91.8)
+
 private data class ClipboardItemMenuAnchor(val card: ClipboardCard, val position: ClipboardMenuAnchor)
 
 @Composable
@@ -70,6 +96,12 @@ internal fun ConnectedClipboardBoard(
     onAddPinned: (() -> Unit)? = null, onEditText: ((Long, String, String) -> Unit)? = null,
     onRecognizeDocument: (() -> Unit)? = null,
     onOpenSearch: (() -> Unit)? = null,
+    /** 功能条2 的「搜索」：把这条的内容填进搜索框。 */
+    onSearchThisText: ((String) -> Unit)? = null,
+    /** 功能条2 的「收藏」：存进常用语。 */
+    onAddQuickSend: ((String, String) -> Unit)? = null,
+    /** 功能条2 的「复制」：写回系统剪贴板（历史不新增，去重靠 ClipboardManager）。 */
+    onCopyText: ((String) -> Unit)? = null,
     /** 长按菜单的「翻译」：交给 AI 改写的翻译；null（没装或没开 AI 改写）不显示这一项。 */
     onTranslateText: ((String) -> Unit)? = null,
     /** The search view above the keyboard hands its query on to the board when Enter is pressed. */
@@ -99,11 +131,23 @@ internal fun ConnectedClipboardBoard(
     val scope = rememberCoroutineScope()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { store.refresh() }
     LaunchedEffect(Unit) { store.refresh() }
+    // 分词的词频索引在这里就备好：第一次要建（几秒），之后只读一个小文件，
+    // 进分词页不用再等 40MB 词典读一遍（用户 12-06）。
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(1200)
+        com.kingzcheung.xime.settings.ClipboardWordSegmenter.prepare(context)
+    }
     val manager = remember(context) { ClipboardManager.getInstance(context) }
     // 短信里点链接、电话「复制」时键盘可能一直没收起，监听又没读到：打开面板时补读那一条（用户 11-03）。
     LaunchedEffect(manager) { runCatching { manager.readMissedCopy(boardOpened = true) } }
     val groupStore = remember(context) { ClipboardGroupStore.getInstance(context) }
     val groups by groupStore.state.collectAsState()
+    // 右滑收藏进来的固定分组；和自定义分组共用一套成员关系，右滑再滑一次就移出。
+    val favoriteId = groups.groups.firstOrNull { it.name == CLIPBOARD_FAVORITE_GROUP }?.id
+    // 收藏是内置分组：被删掉或改名后自动补回来，旧版的「常用语」就地改名。
+    LaunchedEffect(groupStore, groups.groups) {
+        if (favoriteId == null) groupStore.ensureFavorite()
+    }
     // Back from the add / edit form: the board opens on the tab it was closed from.
     val returnTab = remember(groupStore) { if (showControls) groupStore.takeReturnTab() else null }
     val unpinnedTotal by manager.unpinnedCount.collectAsState()
@@ -112,12 +156,18 @@ internal fun ConnectedClipboardBoard(
     val incognito = com.kingzcheung.xime.ui.keyboard.rememberQuickToggleStates().incognito
     // 行数、图片高度、图片张数 12-07 起不再是设置，按面板大小自己算（见 clipboardAutoCardLines / clipboardAutoImageCount）。
     val cardTextPercent = remember(prefs) { clipboardCardTextPercent(prefs.getInt(CLIPBOARD_CARD_TEXT_SIZE_KEY, 100)) }
-    // 平铺 / 列表，顶栏按钮切换，记住上次选的（用户 11-14）。选过旧「1 行」的人第一次打开换成列表。
-    var listLayout by remember(prefs) { mutableStateOf(migrateClipboardDisplayPrefs(prefs)) }
+    // 常规 / 紧凑：常规每条一张卡片；紧凑一条一行，只用横线分隔（用户 12-06）。
+    val compactLayout = remember(prefs) {
+        clipboardCardLayout(prefs.getString(CLIPBOARD_CARD_LAYOUT_KEY, null)) == ClipboardCardLayout.Compact
+    }
+    // 剪贴板文字固定为一条一横排（用户 12-05）：不再提供平铺 / 列表切换。
+    // 上游 1.16.11 的「列表预览行数」仍然读出来，只参与自动行数计算（见 clipboardAutoCardLines）。
     val listPreviewLines = remember(prefs) {
         clipboardListPreviewLines(prefs.getInt(CLIPBOARD_LIST_PREVIEW_LINES_KEY, 1))
     }
     var closeAfterPaste by remember(prefs) { mutableStateOf(clipboardClosesAfterPaste(prefs)) }
+    var bar1Actions by remember(prefs) { mutableStateOf(ClipboardQuickBarConfig.read(prefs, 1)) }
+    var bar2Actions by remember(prefs) { mutableStateOf(ClipboardQuickBarConfig.read(prefs, 2)) }
     // A search submitted from the keyboard search bar shows only its matches (fixed records too).
     val boardQuery by manager.boardQuery.collectAsState()
     // 常用语、图片、表单返回和搜索都有明确的打开位置，不能被上次普通浏览覆盖，也不能反过来把常用语位置写成普通浏览记忆（#874）。
@@ -127,11 +177,8 @@ internal fun ConnectedClipboardBoard(
     val targetTab = returnTab ?: phrasesTab
     val normalBoard = liveQuery == null && boardQuery.isBlank() && !initialImages && !incognito && !phrases
     val pendingCopy by manager.pendingBoardCopy.collectAsState()
-    val resume = remember(manager, phrases) {
-        manager.boardPosition?.takeIf { normalBoard && targetTab == null && clipboardTabs(groups).any { tab -> tab.key == it.tabKey } }
-    }
+    // 进剪贴板一律从最顶上开始（用户 12-07），不再恢复上次翻到的深处；打开时也只读第一页。
     DisposableEffect(manager) {
-        if (resume != null) manager.restoreHistoryWindow(resume.historySize)
         onDispose { manager.resetHistoryWindow() }
     }
     var searchResults by remember { mutableStateOf<List<ClipboardItem>?>(null) }
@@ -197,6 +244,23 @@ internal fun ConnectedClipboardBoard(
         onSystemPaste = onSystemPaste, onShare = onImageShare, onPullRemote = onPullRemote, modifier = modifier,
         onAddPinned = onAddPinned, onEditText = onEditText, onDismissFailure = store::clearPasteFailure,
         onRecognizeDocument = onRecognizeDocument, onTranslateText = onTranslateText,
+        // 单条展开的「搜索」是去别的应用里搜（用户 12-06）；剪贴板自己的搜索框只留在主页下方。
+        onSearchThisText = { text -> WebSearch.launch(context, text) },
+        onToggleFavorite = { key, add ->
+            favoriteId?.let { id ->
+                groupStore.assign(setOf(key), if (add) id else null)
+                // 收藏分组被关掉时右滑收藏，顺手把它打开，否则存进去却看不到（用户 12-06）。
+                if (add && id in groups.hiddenGroups) groupStore.setGroupHidden(id, false)
+            }
+        },
+        favoriteGroupId = favoriteId,
+        onCopyText = { text -> manager.copyToSystemClipboard(text) },
+        bar1Actions = bar1Actions, bar2Actions = bar2Actions,
+        onQuickBarsSaved = { b1, b2 ->
+            bar1Actions = b1; bar2Actions = b2
+            ClipboardQuickBarConfig.write(prefs, 1, b1)
+            ClipboardQuickBarConfig.write(prefs, 2, b2)
+        },
         unpinnedTextTotal = unpinnedTotal, onLoadMore = { if (searchResults == null) manager.loadMoreHistory() },
         onClearUnpinned = { images ->
             // Clearing means all unfixed history in the database, not only the pages read so far.
@@ -204,12 +268,9 @@ internal fun ConnectedClipboardBoard(
             store.removeImages(images.filterIsInstance<ClipboardCard.Image>().map { it.item.uri }.toSet())
         }, cardMaxLines = CLIPBOARD_AUTO, cardTextPercent = cardTextPercent, imageHeight = ClipboardImageHeight.FULL,
         recentImageCount = CLIPBOARD_AUTO,
-        listLayout = listLayout,
+        compactLayout = compactLayout,
+        listLayout = true,
         listPreviewLines = listPreviewLines,
-        onListLayoutChange = { value ->
-            listLayout = value
-            prefs.edit().putBoolean(CLIPBOARD_LIST_LAYOUT_KEY, value).apply()
-        },
         searchQuery = (liveQuery?.display ?: boardQuery).takeIf { it.isNotBlank() },
         onClearSearch = { manager.boardQuery.value = "" }, searchChip = liveQuery == null,
         onOpenSearch = onOpenSearch, full = room.full, showControls = showControls,
@@ -223,13 +284,13 @@ internal fun ConnectedClipboardBoard(
             prefs.edit().putBoolean(CLIPBOARD_CLOSE_AFTER_PASTE_KEY, value).apply()
         },
         groups = groups, initialTabKey = targetTab,
-        initialPosition = resume,
         newCopyAt = pendingCopy.takeIf { normalBoard && targetTab == null },
         onCopyLocated = manager::acknowledgeBoardCopy,
-        onRememberPosition = if (normalBoard) manager::rememberBoardPosition else null,
         // Source changes must not reuse grid animation state from the text-only board.
         galleryPhotosEnabled = galleryPhotosEnabled,
         onAssignGroup = groupStore::assign,
+        onHideFromHome = groupStore::hideFromHome,
+        onShowOnHome = groupStore::showOnHome,
         onManageGroups = { record ->
             groupStore.setKeyboardEntry(record)
             context.startActivity(com.kingzcheung.xime.service.settingsActivityIntent(context,
@@ -261,6 +322,20 @@ internal fun hideKeyboardFrom(context: Context) {
 
 /** [ClipboardBoardView] 的 cardMaxLines / recentImageCount 传这个：按面板大小自己算。 */
 internal const val CLIPBOARD_AUTO = -1
+
+/**
+ * 剪贴板列表的两种版式（用户 12-06）：常规是每条一张带圆角边框的卡片，紧凑是一条一行、
+ * 只用一条细横线分隔，一屏能看到更多条。
+ */
+internal const val CLIPBOARD_CARD_LAYOUT_KEY = "card_layout"
+
+internal enum class ClipboardCardLayout(val key: String, val label: String, val caption: String) {
+    Regular("regular", "常规布局", "每条一张卡片，带圆角边框"),
+    Compact("compact", "紧凑布局", "一条一行，只用横线分隔"),
+}
+
+internal fun clipboardCardLayout(stored: String?): ClipboardCardLayout =
+    ClipboardCardLayout.entries.firstOrNull { it.key == stored } ?: ClipboardCardLayout.Regular
 
 /**
  * 多选时每一栏自己的全选（用户 11-11：圈圈放到分栏那里）：固定栏的全选只选固定的，下面那栏只选没固定的，
@@ -343,6 +418,18 @@ internal fun ClipboardBoardView(
     onRecognizeDocument: (() -> Unit)? = null,
     /** 长按菜单的「翻译」；null 不显示。密码记录没有这一项。 */
     onTranslateText: ((String) -> Unit)? = null,
+    /** 展开功能条2 的「搜索」：把这条内容填进剪贴板搜索框。 */
+    onSearchThisText: ((String) -> Unit)? = null,
+    /** 右滑和功能条2 的「收藏」：加入/移出常用语分组。 */
+    onToggleFavorite: (String, Boolean) -> Unit = { _, _ -> },
+    /** 当前常用语分组 id；成员在这条记录上有黄星。 */
+    favoriteGroupId: String? = null,
+    /** 展开功能条2 的「复制」：写回系统剪贴板。 */
+    onCopyText: ((String) -> Unit)? = null,
+    /** 两条功能条的按钮配置；null 表示用默认配置。 */
+    bar1Actions: List<String> = ClipboardQuickBarConfig.DEFAULT_BAR1,
+    bar2Actions: List<String> = ClipboardQuickBarConfig.DEFAULT_BAR2,
+    onQuickBarsSaved: ((List<String>, List<String>) -> Unit)? = null,
     /** Unfixed text records in the whole history; -1 when only [textItems] is known. */
     unpinnedTextTotal: Int = -1,
     onLoadMore: () -> Unit = {},
@@ -355,11 +442,12 @@ internal fun ClipboardBoardView(
     imageHeight: ClipboardImageHeight = ClipboardImageHeight.STANDARD,
     /** 「全部」shows only this many of the newest unfixed pictures; 0 shows them all, [CLIPBOARD_AUTO] two rows' worth. */
     recentImageCount: Int = 0,
-    /** 列表: one record per row, recent pictures in one sideways row; false is the 瀑布流平铺 of several columns. */
-    listLayout: Boolean = false,
+    /** 文字固定为一条一横排；图片仍可按来源拼成最近图片横排。 */
+    listLayout: Boolean = true,
+    /** 紧凑布局：文字一条一行、只靠横线分隔，不画卡片边框（用户 12-06）。 */
+    compactLayout: Boolean = false,
+    /** 列表模式下每条预览几行（上游 1.16.11）：只参与 [clipboardAutoCardLines] 的行数计算。 */
     listPreviewLines: Int = 1,
-    /** Switches between 平铺 and 列表 from the button in the top row; null hides the button. */
-    onListLayoutChange: ((Boolean) -> Unit)? = null,
     /** The search shown in the board, or null; its chip clears it. */
     searchQuery: String? = null,
     onClearSearch: () -> Unit = {},
@@ -384,12 +472,14 @@ internal fun ClipboardBoardView(
     groups: ClipboardGroupState = ClipboardGroupState(),
     /** Tab key to open on instead of 全部 / 图片 (back from the add / edit form). */
     initialTabKey: String? = null,
-    initialPosition: ClipboardBoardPosition? = null,
     newCopyAt: Long? = null,
     onCopyLocated: (Long) -> Unit = {},
-    onRememberPosition: ((ClipboardBoardPosition) -> Unit)? = null,
     /** Puts records into a group (null: out of their group); they are not fixed. */
     onAssignGroup: (Set<String>, String?) -> Unit = { _, _ -> },
+    /** 主页删掉的收藏记录留在收藏里，只是不再出现在主页（用户 12-06）。 */
+    onHideFromHome: (Collection<String>) -> Unit = {},
+    /** 在收藏里真删了，清掉「只在收藏里」的标记。 */
+    onShowOnHome: (Collection<String>) -> Unit = {},
     /**
      * Opens the group settings (new, rename, delete); null hides those entries. The argument is the
      * record whose 分组 menu offered 新建分组 (the new group takes it); null from 管理分组.
@@ -412,7 +502,7 @@ internal fun ClipboardBoardView(
     val appContext = LocalContext.current.applicationContext
     val tabs = remember(groups) { clipboardTabs(groups) }
     var chosenTab by remember(initialImages) { mutableStateOf<ClipboardTab>(
-        tabs.firstOrNull { it.key == (initialTabKey ?: initialPosition?.tabKey) }
+        tabs.firstOrNull { it.key == initialTabKey }
             ?: ClipboardTab.Category(if (initialImages) ClipboardFilter.IMAGE else ClipboardFilter.ALL)) }
     var manuallyChosen by remember(initialImages) { mutableStateOf(false) }
     fun chooseTab(item: ClipboardTab) {
@@ -441,10 +531,34 @@ internal fun ClipboardBoardView(
     LaunchedEffect(selecting) { if (!selecting) sortingPins = false }
     // Kept passwords the user chose to see (#95); hidden again when the board closes.
     var revealed by remember { mutableStateOf(emptySet<String>()) }
-    var pinsExpanded by remember(initialImages) { mutableStateOf(initialPosition?.pinsExpanded == true) }
+    var pinsExpanded by remember(initialImages) { mutableStateOf(false) }
+    // 底部快捷条随浏览方向显隐：上滑隐藏、下滑显示；展开条一次只开一条。
+    val quickBarVisible = remember { mutableStateOf(true) }
+    // 多选时快捷条常驻：滚动不再把它收起。
+    val selectingNow = rememberUpdatedState(selecting)
+    LaunchedEffect(selecting) { if (selecting) quickBarVisible.value = true }
+    val quickBarScroll = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (!selectingNow.value && source == NestedScrollSource.UserInput && kotlin.math.abs(available.y) > 0.5f) {
+                    val show = available.y > 0f
+                    if (show != quickBarVisible.value) quickBarVisible.value = show
+                }
+                return Offset.Zero
+            }
+        }
+    }
+    var expandedKey by remember { mutableStateOf<String?>(null) }
+    // 左滑拉出置顶/分词/删除三项；同一时刻只显示一条，右滑收藏后自动缩回。
+    var revealedKey by remember { mutableStateOf<String?>(null) }
+    var swipingKey by remember { mutableStateOf<String?>(null) }
+    var customizing by remember { mutableStateOf(false) }
     var itemMenu by remember { mutableStateOf<ClipboardItemMenuAnchor?>(null) }
     // The 分组 choice opened from a record's menu, in the same place.
     var groupMenu by remember { mutableStateOf<ClipboardItemMenuAnchor?>(null) }
+    // 多选时「分组」键把所选一起放进分组：锚点跟着那颗键走（用户 12-10）。
+    var batchGroupAnchor by remember { mutableStateOf<ClipboardMenuAnchor?>(null) }
+    val batchGroupBounds = remember { arrayOf(Rect.Zero) }
     // Physical-keyboard focus inside an open record menu or confirmation, and its entries.
     var menuFocus by remember { mutableStateOf(0) }
     val keyboardMenuEntries = remember { arrayOf<List<com.kingzcheung.xime.ui.common.CompactActionMenuEntry>>(emptyList()) }
@@ -481,7 +595,7 @@ internal fun ClipboardBoardView(
         val card = ClipboardCard.Text(newCopy ?: return@LaunchedEffect)
         if (!clipboardMatches(card, tab, groups)) {
             // 当前主动浏览别的分类时不抢位置，留到下次普通打开再定位。
-            if (initialPosition == null || manuallyChosen || selecting) return@LaunchedEffect
+            if (manuallyChosen || selecting) return@LaunchedEffect
             chosenTab = tabs.first() // 全部
             pinsExpanded = false
         }
@@ -523,13 +637,54 @@ internal fun ClipboardBoardView(
             pinsExpanded = value
         }
     }
+    // 在收藏分组里删是真删；从主页删时，收藏里的记录只从主页移除（用户 12-06）。
+    val isFavoriteTab = favoriteGroupId != null && (tab as? ClipboardTab.Group)?.group?.id == favoriteGroupId
+    /**
+     * 真正执行删除。确认框里的「删除」和不需确认的单条删除共用这一份，
+     * 保证两条路径的分流（收藏内真删 / 主页只隐藏 / 清空未固定）完全一致。
+     */
+    fun deleteRecords(records: List<ClipboardCard>) {
+        // 「清空未固定」只有接上了回调才算清空；否则按普通删除走。
+        val clearAll = onClearUnpinned?.takeIf { clearingAll }
+        clearingAll = false
+        val keys = records.mapTo(mutableSetOf()) { it.key }
+        removing = removing + keys
+        // 在收藏里删就是真删；在主页删收藏里的记录，记录留在收藏里，只是不再出现在主页（用户 12-06）。
+        val keep = if (clearAll != null || isFavoriteTab) emptyList() else records.filter {
+            favoriteGroupId != null && groups.members[it.key] == favoriteGroupId
+        }
+        val gone = records.filterNot { it in keep }
+        if (keep.isNotEmpty()) onHideFromHome(keep.map { it.key })
+        if (clearAll != null) clearAll.invoke(gone)
+        else if (gone.isNotEmpty()) onRemove(gone)
+        val goneKeys = gone.mapTo(mutableSetOf()) { it.key }
+        if (goneKeys.isNotEmpty()) {
+            onPinsChange(pins - goneKeys)
+            // A deleted record leaves its group.
+            goneKeys.filter { it in groups.members }.takeIf { it.isNotEmpty() }?.let { onAssignGroup(it.toSet(), null) }
+        }
+        if (isFavoriteTab) onShowOnHome(keys)
+        selected = emptySet(); selecting = false
+    }
+    /**
+     * 删除入口统一走这里：**只有多选（含全选）并且超过一条**才弹二次确认（用户 12-10）。
+     * 左滑删除、功能条/长按菜单的「删除」、多选里只勾了一条，都直接删——都是单条、可再复制回来的操作。
+     */
+    fun requestDelete(records: List<ClipboardCard>, anchor: ClipboardMenuAnchor) {
+        if (records.size > 1) {
+            deleteAnchor = anchor
+            deleting = records
+        } else {
+            deleteRecords(records)
+        }
+    }
     LaunchedEffect(cards) {
         selected = selected.intersect(cards.mapTo(mutableSetOf()) { it.key })
     }
     LaunchedEffect(all, tab.key, pinsExpanded, failure) {
         // Anchors capture the visible grid at opening time. A background copy/update
         // can move a surviving record too; do not keep an obsolete source rectangle.
-        menu = false; itemMenu = null; groupMenu = null; deleting = null
+        menu = false; itemMenu = null; groupMenu = null; deleting = null; expandedKey = null; revealedKey = null
     }
     // A group keeps its records (never cleared or trimmed with history) without fixing them.
     fun assignGroup(keys: Set<String>, groupId: String?) = onAssignGroup(keys, groupId)
@@ -582,42 +737,12 @@ internal fun ClipboardBoardView(
                 }
             }
         }
-        // 换分类本身就会新建 gridState。只在第一次打开时按记录而非旧序号定位，避免新复制的内容顶走原位。
-        var pending by remember { mutableStateOf(initialPosition) }
-        LaunchedEffect(gridState, gridKeys, unpinnedTextTotal, textItems.size, keyboard?.active) {
-            val saved = pending ?: return@LaunchedEffect
-            if (saved.tabKey != tab.key || keyboard?.active == true || searchQuery != null || gridState.isScrollInProgress) {
-                pending = null
-                return@LaunchedEffect
-            }
-            if (saved.anchor != null && saved.anchor !in gridKeys &&
-                textItems.count { !it.isPinned && !it.grouped } < minOf(saved.historySize, unpinnedTextTotal)) return@LaunchedEffect
-            val index = saved.indexIn(gridKeys)
-            if (index >= 0 && (index > 0 || saved.offset > 0)) gridState.scrollToItem(index, saved.offset)
-            pending = null
-        }
-        // 位置恢复完成、卡片实际可见才算看过。停留在旧记录又收起时，下次仍能跳到新复制。
+        // 卡片实际可见才算看过：停留在旧记录又收起时，下次仍能跳到新复制。
         val latestVisible by remember(gridState, latestKey) { derivedStateOf {
             latestKey != null && gridState.layoutInfo.visibleItemsInfo.any { it.key == latestKey }
         } }
-        LaunchedEffect(pending, newCopy, latestVisible) {
-            if (pending == null && latestVisible && newCopy != null) onCopyLocated(newCopy.timestamp)
-        }
-        val savePosition by rememberUpdatedState(onRememberPosition)
-        val expandedPins by rememberUpdatedState(pinsExpanded)
-        val currentItems by rememberUpdatedState(textItems)
-        DisposableEffect(gridState) {
-            onDispose {
-                val save = savePosition
-                if (save != null && pending == null) {
-                    val index = gridState.firstVisibleItemIndex
-                    val offset = gridState.firstVisibleItemScrollOffset
-                    val anchor = if (index == 0 && offset == 0) null else
-                        gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.key as? String
-                    save(ClipboardBoardPosition(tab.key, expandedPins, anchor, index, offset,
-                        if (anchor == null) 0 else currentItems.count { !it.isPinned && !it.grouped }))
-                }
-            }
+        LaunchedEffect(newCopy, latestVisible) {
+            if (latestVisible && newCopy != null) onCopyLocated(newCopy.timestamp)
         }
         LaunchedEffect(focused, keyboard?.active, gridKeys) {
             if (keyboard?.active == true) {
@@ -627,14 +752,73 @@ internal fun ClipboardBoardView(
                     visible.offset.y + visible.size.height > gridState.layoutInfo.viewportEndOffset)) gridState.scrollToItem(index)
             }
         }
-        fun openItemMenu(card: ClipboardCard, oneLine: Boolean) {
-            val cell = visibleCell(card.key) ?: return
-            val region = recordsCoordinates[0]?.boundsInRoot() ?: return
+        fun itemAnchor(card: ClipboardCard, oneLine: Boolean): ClipboardItemMenuAnchor? {
+            val cell = visibleCell(card.key) ?: return null
+            val region = recordsCoordinates[0]?.boundsInRoot() ?: return null
             val bounds = (cardBounds[card.key] ?: Rect(region.left + cell.offset.x, region.top + cell.offset.y,
                 region.left + cell.offset.x + cell.size.width, region.top + cell.offset.y + cell.size.height))
                 .intersect(region)
+            return ClipboardItemMenuAnchor(card, menuPosition(bounds, true).copy(corner = clipboardCardCorner(oneLine)))
+        }
+        fun openItemMenu(card: ClipboardCard, oneLine: Boolean) {
+            val anchor = itemAnchor(card, oneLine) ?: return
             menuFocus = 0
-            itemMenu = ClipboardItemMenuAnchor(card, menuPosition(bounds, true).copy(corner = clipboardCardCorner(oneLine)))
+            itemMenu = anchor
+        }
+        // 功能条2 的按钮，与长按菜单共用同一套锚点、确认弹窗和分组菜单。
+        fun quickActions(card: ClipboardCard.Text): List<ClipboardQuickAction> {
+            val text = card.item.text
+            val id = card.item.id
+            val code = card.item.code
+            val pinned = card.key in pins
+            val favorite = favoriteGroupId != null && groups.members[card.key] == favoriteGroupId
+            val anchor = itemAnchor(card, card.key in pins)
+            val all = buildList {
+                add(ClipboardQuickAction(Icons.Default.ContentCut, "分词", "clipboard-quick-split",
+                    configId = ClipboardQuickBarConfig.BAR2_SPLIT) { onSplit(text, id) })
+                if (!card.item.sensitive) onTranslateText?.let { translate ->
+                    add(ClipboardQuickAction(Icons.Default.Translate, "翻译", "clipboard-quick-translate",
+                        configId = ClipboardQuickBarConfig.BAR2_TRANSLATE) { translate(text) })
+                }
+                onSearchThisText?.let { search ->
+                    add(ClipboardQuickAction(Icons.Default.Search, "搜索", "clipboard-quick-search",
+                        configId = ClipboardQuickBarConfig.BAR2_SEARCH_TEXT) { search(text) })
+                }
+                if (favoriteGroupId != null) {
+                    add(ClipboardQuickAction(Icons.Default.Star, if (favorite) "取消收藏" else "收藏", "clipboard-quick-favorite",
+                        configId = ClipboardQuickBarConfig.BAR2_FAVORITE) { onToggleFavorite(card.key, !favorite) })
+                }
+                editText?.let { edit ->
+                    add(ClipboardQuickAction(Icons.Default.Edit, "编辑", "clipboard-quick-edit",
+                        configId = ClipboardQuickBarConfig.BAR2_EDIT) { edit(id, text, code) })
+                }
+                add(ClipboardQuickAction(Icons.Default.PushPin, if (pinned) "取消置顶" else "置顶", "clipboard-quick-pin",
+                    configId = ClipboardQuickBarConfig.BAR2_PIN) {
+                    onPinsChange(if (pinned) pins - card.key else pins + card.key)
+                })
+                add(ClipboardQuickAction(Icons.Default.DoneAll, "多选", "clipboard-quick-select",
+                    configId = ClipboardQuickBarConfig.BAR2_SELECT) {
+                    selecting = true; selected = setOf(card.key); expandedKey = null
+                })
+                if (anchor != null) {
+                    add(ClipboardQuickAction(Icons.Default.DeleteOutline, "删除", "clipboard-quick-delete", colors.error,
+                        configId = ClipboardQuickBarConfig.BAR2_DELETE) {
+                        requestDelete(listOf(card), anchor.position); expandedKey = null
+                    })
+                    if (groups.groups.isNotEmpty() || onManageGroups != null)
+                        add(ClipboardQuickAction(Icons.Default.Folder, "分组", "clipboard-quick-group",
+                            configId = ClipboardQuickBarConfig.BAR2_GROUP) {
+                            groupMenu = anchor; expandedKey = null
+                        })
+                }
+                onCopyText?.let { copy ->
+                    add(ClipboardQuickAction(Icons.Default.ContentCopy, "复制", "clipboard-quick-copy",
+                        configId = ClipboardQuickBarConfig.BAR2_COPY) {
+                        copy(text); expandedKey = null
+                    })
+                }
+            }
+            return bar2Actions.mapNotNull { id -> all.firstOrNull { it.configId == id } }
         }
         SideEffect {
             keyboard?.attach { action ->
@@ -659,7 +843,10 @@ internal fun ClipboardBoardView(
                 }
                 if (menu && action == ClipboardNavigation.CANCEL) { menu = false; return@attach true }
                 if (!menu && !selecting && action == ClipboardNavigation.MENU) {
-                    focusedCard?.let { card -> openItemMenu(card, content.pinned.any { it.key == card.key }) }
+                    // 文字框不再弹菜单；图片仍保留原来的操作入口。
+                    focusedCard?.let { card ->
+                        if (card !is ClipboardCard.Text) openItemMenu(card, content.pinned.any { it.key == card.key })
+                    }
                     return@attach true
                 }
                 if (!menu && !selecting && action == ClipboardNavigation.DELETE) {
@@ -667,11 +854,10 @@ internal fun ClipboardBoardView(
                         val cell = visibleCell(card.key)
                         val region = recordsCoordinates[0]?.boundsInRoot()
                         if (cell != null && region != null) {
-                            deleteAnchor = menuPosition(Rect(region.left + cell.offset.x, region.top + cell.offset.y,
-                                region.left + cell.offset.x + cell.size.width, region.top + cell.offset.y + cell.size.height)
-                                .intersect(region), true)
+                            requestDelete(listOf(card), menuPosition(Rect(region.left + cell.offset.x,
+                                region.top + cell.offset.y, region.left + cell.offset.x + cell.size.width,
+                                region.top + cell.offset.y + cell.size.height).intersect(region), true))
                             menuFocus = 0
-                            deleting = listOf(card)
                         }
                     }
                     return@attach true
@@ -700,17 +886,31 @@ internal fun ClipboardBoardView(
                 .testTag("clipboard-controls").padding(horizontal = 6.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 if (selecting) {
-                    CompactClipboardAction(Icons.Default.Close, "退出多选", {
-                        selecting = false
-                        selected = emptySet()
-                    }, "clipboard-exit-selection")
-                    // 全选圈挪到每一栏的分栏处（下面的 select-fixed / select-recent），「已选」靠后放（用户 11-11）。
-                    Spacer(Modifier.weight(1f))
+                    // 退出、删除都挪到下方常驻条（用户 12-05）；这行只留计数和固定所选。
                     Text("已选 ${selected.size}", color = colors.onSurface,
                         fontSize = 13.sp, lineHeight = 18.sp, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp)
                             .testTag("clipboard-selected-count"))
+                    Spacer(Modifier.weight(1f))
                     val unpin = selected.isNotEmpty() && selected.all { it in pins }
+                    // 批量收藏 / 放入分组 / 固定，三键并排，固定仍在最右（用户 12-10）。
+                    if (favoriteGroupId != null) {
+                        val allFavorite = selected.isNotEmpty() && selected.all { groups.members[it] == favoriteGroupId }
+                        CompactClipboardAction(Icons.Default.Star,
+                            if (allFavorite) "取消收藏所选" else "收藏所选", {
+                            selected.forEach { onToggleFavorite(it, !allFavorite) }
+                            selecting = false
+                            selected = emptySet()
+                        }, "clipboard-favorite", enabled = selected.isNotEmpty(),
+                            label = if (compactControls) null else if (allFavorite) "取消收藏" else "收藏")
+                    }
+                    if (onManageGroups != null || groups.ownGroups.isNotEmpty()) {
+                        CompactClipboardAction(Icons.Default.Folder, "把所选放入分组", {
+                            batchGroupAnchor = menuPosition(batchGroupBounds[0], false)
+                        }, "clipboard-batch-group", enabled = selected.isNotEmpty(),
+                            label = if (compactControls) null else "分组",
+                            modifier = Modifier.onGloballyPositioned { batchGroupBounds[0] = it.boundsInRoot() })
+                    }
                     CompactClipboardAction(if (unpin) Icons.Default.LockOpen else Icons.Default.PushPin,
                         if (unpin) "取消固定所选" else "固定所选", {
                         onPinsChange(if (unpin) pins - selected else pins + selected)
@@ -718,19 +918,8 @@ internal fun ClipboardBoardView(
                         selected = emptySet()
                     }, "clipboard-pin", enabled = selected.isNotEmpty(),
                         label = if (compactControls) null else if (unpin) "取消固定" else "固定")
-                    CompactClipboardAction(Icons.Default.DeleteOutline, "删除所选",
-                        { deleteAnchor = menuPosition(deleteBounds[0], false); deleting = cards.filter { it.key in selected } }, "clipboard-delete",
-                        enabled = selected.isNotEmpty(), label = if (compactControls) null else "删除",
-                        modifier = Modifier.onGloballyPositioned { deleteBounds[0] = it.boundsInRoot() })
                 } else {
-                    // 保留深处的阅读位置，也能一步回到最新记录。
-                    val latestIndex = remember(gridKeys, latestKey) { latestKey?.let(gridKeys::indexOf) ?: -1 }
-                    if (latestIndex >= 0 && !latestVisible && pending == null && searchQuery == null) {
-                        CompactClipboardAction(Icons.Default.VerticalAlignTop, "查看刚复制的内容", {
-                            pending = null
-                            scope.launch { gridState.scrollToItem(latestIndex) }
-                        }, "clipboard-latest", label = "最新")
-                    }
+                    // 深处不再顶「最新」按钮（用户 12-07）：进剪贴板一律从最顶上开始，翻下去就是往下看历史。
                     Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         searchQuery?.takeIf { searchChip }?.let { query ->
@@ -755,31 +944,18 @@ internal fun ClipboardBoardView(
                                 pinsActuallyExpanded, colors.onSurface)
                         }
                     }
-                    onListLayoutChange?.let { change ->
-                        // The icon shows the layout a tap switches to.
-                        CompactClipboardAction(if (listLayout) Icons.Default.GridView else Icons.Default.ViewAgenda,
-                            if (listLayout) "切换为平铺" else "切换为列表", { change(!listLayout) }, "clipboard-layout")
+                    // 顶部只留设置：搜索、新增 (+) 都挪到下方功能条1，更多 (…) 也挪到功能条1。
+                    onOpenSettings?.let {
+                        CompactClipboardAction(Icons.Default.Settings, "设置剪贴板", it, "clipboard-top-settings")
                     }
-                    onOpenSearch?.let {
-                        CompactClipboardAction(Icons.Default.Search, "搜索剪贴板", it, "clipboard-search")
-                    }
-                    addPinned?.let {
-                        CompactClipboardAction(Icons.Default.Add,
-                            (tab as? ClipboardTab.Group)?.let { group -> "新增到「${group.label}」" } ?: "新增固定内容",
-                            it, "clipboard-add-pinned")
-                    }
-                    CompactClipboardAction(Icons.Default.MoreHoriz, "更多操作", {
-                        moreAnchor = menuPosition(moreBounds[0], false); menu = !menu
-                    }, "clipboard-more", modifier = Modifier.onGloballyPositioned { moreBounds[0] = it.boundsInRoot() })
                 }
             }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().testTag("clipboard-records-region")
                 .onGloballyPositioned { recordsCoordinates[0] = it }
-                .clipboardPanelCollapseGesture(!selecting && !menu && itemMenu == null && groupMenu == null && deleting == null) {
+                // 左右滑改由每条文字自己处理（右滑收藏、左滑出快捷键），不再整页切换分组。
+                .clipboardPanelCollapseGesture(!selecting && !menu && itemMenu == null && groupMenu == null && deleting == null &&
+                    expandedKey == null && revealedKey == null && swipingKey == null) {
                     !gridState.canScrollBackward
-                }
-                .clipboardCategorySwipe(!selecting && !menu && itemMenu == null && groupMenu == null && deleting == null) { delta ->
-                    chooseTab(tabs.afterSwipe(tab, delta))
                 }) {
                 val expansion = LocalClipboardPanelExpansion.current
                 val density = LocalDensity.current
@@ -796,29 +972,253 @@ internal fun ClipboardBoardView(
                 val lines = if (cardMaxLines == CLIPBOARD_AUTO)
                     clipboardAutoCardLines(stableRecordsHeight, cardTextPercent, density.fontScale, list, listPreviewLines) else cardMaxLines
                 @Composable
-                fun RecordCard(card: ClipboardCard, fixedRecords: Boolean, previewHeight: Dp?, modifier: Modifier) {
+                fun RecordCard(card: ClipboardCard, fixedRecords: Boolean, previewHeight: Dp?, modifier: Modifier,
+                               divider: Boolean = false, firstRow: Boolean = false) {
                     val chosen = card.key in selected
                     val cardDensity = if (cardTextPercent == 100) density
                         else androidx.compose.ui.unit.Density(density.density, density.fontScale * cardTextPercent / 100f)
+                    val isText = card is ClipboardCard.Text
+                    // 紧凑布局只作用于文字记录：一条一行、不画卡片框；图片仍然是一张图。
+                    val compact = compactLayout && isText
+                    val pinned = card.key in pins
+                    val favorite = favoriteGroupId != null && groups.members[card.key] == favoriteGroupId
+                    val itemExpanded = isText && expandedKey == card.key && !selecting
+                    val swipeRevealed = revealedKey == card.key
+                    // 左滑拉出三个快捷键：一块刚好放下三个 56dp 方块的宽度（用户 12-05 要求滑动距离短一些）。
+                    val revealWidth = 168.dp
+                    val revealWidthPx = with(density) { revealWidth.toPx() }
+                    // 右滑收藏只要拖过一个半汉字的距离；左滑拉出也只要拖三成半，不必推到底。
+                    val favoriteThresholdPx = with(density) { 52.dp.toPx() }
+                    val revealThresholdPx = revealWidthPx * .35f
+                    // 位移只有一个来源：拖动时直接写，松手后才用动画收敛到端点。
+                    // 旧写法「拖动读一份、松手换另一套 animateFloatAsState」会在松手瞬间跳回 0 再滑过去，
+                    // 看起来就是抽搐；而且每帧在 composition 里读位移会让 pointerInput 跟着重建，
+                    // 手势被自己打断（用户 12-06）。这里位移只在绘制阶段读，拖动不触发重组。
+                    var swipeX by remember(card.key) { mutableFloatStateOf(0f) }
+                    val settleJob = remember(card.key) { arrayOfNulls<Job>(1) }
+                    // 左滑露出的三个键：绘制和命中都走同一份动作，点条带和点按钮是同一件事。
+                    val textCard = card as? ClipboardCard.Text
+                    val pinAction = { onPinsChange(if (pinned) pins - card.key else pins + card.key) }
+                    val splitAction = { textCard?.let { onSplit(it.item.text, it.item.id) } }
+                    val deleteAction = {
+                        val anchor = itemAnchor(card, previewHeight == ClipboardPinnedRowHeight)
+                        if (anchor != null) requestDelete(listOf(card), anchor.position)
+                    }
+                    // 收藏状态与回调走 rememberUpdatedState：手势若沿用旧的 lambda，读到的仍是最新值，
+                    // 不会出现「收藏后再右滑变成又收藏一次、取消不掉」（用户 12-06）。
+                    val favoriteNow by rememberUpdatedState(favorite)
+                    val toggleFavorite by rememberUpdatedState(onToggleFavorite)
+                    fun settleTo(target: Float) {
+                        settleJob[0]?.cancel()
+                        settleJob[0] = scope.launch {
+                            androidx.compose.animation.core.animate(swipeX, target,
+                                animationSpec = keyboardPanelMotion(target != 0f)) { value, _ -> swipeX = value }
+                        }
+                    }
+                    fun collapse() {
+                        revealedKey = null
+                        settleTo(0f)
+                    }
+                    fun reveal() {
+                        expandedKey = null
+                        revealedKey = card.key
+                        settleTo(-revealWidthPx)
+                    }
+                    // 展开功能条2、多选、弹菜单时这一条不能再滑：一旦关掉，把还露在外面的部分收回去。
+                    val swipeEnabled = isText && !selecting && itemMenu == null && groupMenu == null &&
+                        deleting == null && !itemExpanded
+                    // 别的条目被拉出、这一条不能再滑时，自己收回去。
+                    LaunchedEffect(swipeRevealed, swipeEnabled) {
+                        if ((!swipeRevealed || !swipeEnabled) && swipeX != 0f) settleTo(0f)
+                    }
                     androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides cardDensity) {
-                    ClipboardRecordCard(card = card, pinned = card.key in pins, chosen = chosen, maxLines = lines,
-                        masked = card is ClipboardCard.Text && card.item.sensitive && card.key !in revealed,
-                        selecting = selecting, keyboardFocused = keyboard?.active == true && card.key == focused,
-                        previewHeight = previewHeight,
-                        imageHeight = imageHeight, recordsHeightDp = stableRecordsHeight,
-                        modifier = modifier.onGloballyPositioned { cardBounds[card.key] = it.boundsInRoot() },
-                        onClick = {
-                            focusedKey = card.key
-                            if (selecting) selected = if (chosen) selected - card.key else selected + card.key
-                            else when (card) {
-                                is ClipboardCard.Text -> onSelectText(card.item.text)
-                                is ClipboardCard.Image -> onSelectImage(card.item)
+                    BoxWithConstraints(modifier) {
+                        // 紧凑布局没有卡片框，圆角只留给左右滑时露出的黄底和三个键（比卡片小一点，
+                        // 因为它只映着一条文字的高度）。
+                        val cornerDp = if (compact) 8.dp else clipboardCardCorner(previewHeight == ClipboardPinnedRowHeight)
+                        val shape = RoundedCornerShape(cornerDp)
+                        val cornerPx = with(density) { cornerDp.toPx() }
+                        // 紧凑布局一条一行、上下都没有卡片框，露出层就画成一块方角色带（圆角只留在卡片
+                        // 自己的裁剪上），这样色带的上下边是直的，能一路顶到上下两条分割线（用户 12-10）。
+                        val bandCornerPx = if (compact) 0f else cornerPx
+                        // 紧凑布局每条卡片下面还有一条分隔线，也在这一格的范围内：露出层要把它让出来，
+                        // 否则底色会盖住分隔线（用户 12-10）。
+                        val dividerPx = with(density) { if (compact && divider) .5.dp.toPx() else 0f }
+                        // 相邻两条之间还留着 6dp 行距（见 records 里的 verticalItemSpacing）：色带要往上
+                        // 补出这段行距，恰好贴上一条的分割线；每栏第一条上面没有线，不补（用户 12-10）。
+                        val rowGapPx = with(density) { 6.dp.toPx() }
+                        val topOutsetPx = if (compact && !firstRow) rowGapPx else 0f
+                        // 右滑收藏：星星黄的底只铺在卡片右移后空出来的那一块（跟着卡片边界走），
+                        // 高度和形状与卡片完全一致（多行卡片也不会高出/矮一截）；卡片本身是半透明的，
+                        // 底下整片铺黄会透出来（用户 12-06 截图）。提示文字一直靠左，卡片滑过来时被它的
+                        // 左边界裁掉，看着就是文字跟着卡片一起动。
+                        if (isText && !selecting) {
+                            Box(Modifier.matchParentSize()
+                                .clipOutsideCard(bandCornerPx, dividerPx, topOutsetPx, forward = true) { swipeX }
+                                .drawBehind {
+                                    // 往上多画 topOutset 那一截（紧凑布局贴到上一条的分割线），
+                                    // 底下让出分隔线。露出的部分本来就被裁成「这一格减卡片」，
+                                    // 卡片盖着的地方一点都看不到。
+                                    drawRect(ClipboardFavoriteYellow, Offset(0f, -topOutsetPx),
+                                        Size(size.width, (size.height - dividerPx + topOutsetPx).coerceAtLeast(0f)))
+                                }) {
+                                Row(Modifier.fillMaxSize().padding(start = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Text(if (favorite) "取消收藏" else "收藏", color = Color.White,
+                                        fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+                                        softWrap = false)
+                                }
                             }
-                        }, onLongClick = {
-                            if (selecting) {
-                                selected = if (chosen) selected - card.key else selected + card.key
-                            } else openItemMenu(card, fixedRecords)
-                        })
+                        }
+                        // 左滑后露出的三项快捷键：和收藏黄底一样贴在文字条后面，只画卡片移开后露出的那一条。
+                        // 三块底色直接按三个等宽方块画，左边再多让出一个圆角宽度 —— 卡片是圆角的，直角切边
+                        // 接不上那道弧，接缝处会留一深色月牙（用户 12-10 红框）；多让出来的那一截被卡片
+                        // 自己盖住，只有圆角缺口那一点会露出来，正好把月牙填平。
+                        if (isText && !selecting) {
+                            val buttonWidthPx = revealWidthPx / 3f
+                            Box(Modifier.matchParentSize()
+                                .clipOutsideCard(bandCornerPx, dividerPx, topOutsetPx, forward = false) { swipeX }
+                                .drawBehind {
+                                    val top = -topOutsetPx
+                                    val height = (size.height - dividerPx + topOutsetPx).coerceAtLeast(0f)
+                                    val left = size.width - revealWidthPx - cornerPx
+                                    drawRect(ClipboardSwipePinColor, Offset(left, top), Size(buttonWidthPx, height))
+                                    drawRect(ClipboardSwipeSplitColor, Offset(left + buttonWidthPx, top),
+                                        Size(buttonWidthPx, height))
+                                    drawRect(ClipboardSwipeDeleteColor, Offset(left + 2 * buttonWidthPx, top),
+                                        Size((size.width - left - 2 * buttonWidthPx).coerceAtLeast(0f), height))
+                                }) {
+                                Row(Modifier.align(Alignment.CenterEnd).width(revealWidth).fillMaxHeight()) {
+                                    @Composable
+                                    fun SwipeButton(label: String, onClick: () -> Unit) {
+                                        Box(Modifier.weight(1f).fillMaxHeight()
+                                            .clickable(role = Role.Button, onClickLabel = label) {
+                                                onClick(); collapse()
+                                            }, contentAlignment = Alignment.Center) {
+                                            Text(label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                        }
+                                    }
+                                    SwipeButton("置顶") { pinAction() }
+                                    SwipeButton("分词") { splitAction() }
+                                    SwipeButton("删除") { deleteAction() }
+                                }
+                            }
+                        }
+                        val highlighted = chosen || keyboard?.active == true && card.key == focused
+                        val liquid = com.kingzcheung.xime.ui.theme.LiquidGlass.surfacesOn()
+                        val cardBackground = frostedKeyColor(
+                            if (highlighted) colors.secondaryContainer else clipboardCardColor(),
+                            colors.onSurface, LocalKeyboardInputPreferences.current.frostedGlass)
+                        // 展开时外层这张就是文字框：底色/描边画在这里，里面的卡片只负责内容。
+                        // 位移只能写在绘制阶段的 canvas 平移里：旁边的黄底和三键是同一帧按 swipeX
+                        // 烘进绘制指令的，而 graphicsLayer 的 translationX 是图层属性，由渲染线程异步
+                        // 取值，经常比同一帧烘进去的黄底新一帧。两者错开，拖动时黄底边缘就每帧回跳
+                        // 二十几像素，看着就是抽搐（用户 12-06 视频抽帧确认：卡片内容一直在前进，
+                        // 只有黄条右边界 131→105→137→111 来回跳）。canvas 平移和它们同在一条指令里，
+                        // 不会再错帧；也不用 offset（那会每帧重新布局）。
+                        Box(Modifier.fillMaxWidth()
+                            .drawWithContent {
+                                val x = swipeX
+                                if (x == 0f) drawContent()
+                                else withTransform({ translate(left = x) }) { this@drawWithContent.drawContent() }
+                            }
+                            .then(if (compact) Modifier else Modifier.clip(shape).background(cardBackground)
+                                .then(if (!highlighted && liquid) Modifier.liquidGlassEdge(clipboardCardCorner(previewHeight == ClipboardPinnedRowHeight))
+                                    else Modifier.border(if (highlighted) 2.dp else .5.dp,
+                                        if (highlighted) colors.primary
+                                        else colors.onSurface.copy(alpha = if (colors.surface.isNearBlack()) idleBorderAlpha(colors.surface) else .08f), shape)))
+                            .then(if (compact) Modifier.clip(shape) else Modifier)
+                            .clipboardCardSwipe(
+                                enabled = swipeEnabled,
+                                revealWidthPx = revealWidthPx,
+                                favoriteThresholdPx = favoriteThresholdPx,
+                                revealThresholdPx = revealThresholdPx,
+                                startOffset = { if (revealedKey == card.key) -revealWidthPx else 0f },
+                                onOffsetChange = {
+                                    // 拖动接管时先掐掉还没跑完的回弹动画，保证同一时刻只有一个写者
+                                    // （否则动画和手指各写一份，卡片会在两个位置之间来回跳）。
+                                    settleJob[0]?.cancel(); settleJob[0] = null
+                                    swipeX = it
+                                },
+                                onDraggingChange = { swipingKey = if (it) card.key else null },
+                                onFavorite = { toggleFavorite(card.key, !favoriteNow); collapse() },
+                                onReveal = { reveal() },
+                                onCollapse = { collapse() },
+                                // 卡片位移只是绘制阶段的平移，布局位置没变，三个键的点击区仍然被卡片和
+                                // 卡片右侧的 (ˇ) 压着（用户 12-06：三个键没反应，删除键还和 (ˇ) 重合）。
+                                // 手势这边按露出来的条带自己判，判中就消费掉，两个都收不到。
+                                onStripTap = { fraction ->
+                                    when {
+                                        fraction < 1f / 3f -> pinAction()
+                                        fraction < 2f / 3f -> splitAction()
+                                        else -> deleteAction()
+                                    }
+                                    collapse()
+                                })
+                            .onGloballyPositioned { cardBounds[card.key] = it.boundsInRoot() }
+                            .testTag("clipboard-card-wrap:${card.key}")) {
+                            Column {
+                                Box(Modifier.fillMaxWidth()
+                                    .then(if (previewHeight != null) Modifier.height(previewHeight) else Modifier)) {
+                                    ClipboardRecordCard(card = card, pinned = pinned, chosen = chosen, maxLines = lines,
+                                        masked = card is ClipboardCard.Text && card.item.sensitive && card.key !in revealed,
+                                        selecting = selecting, keyboardFocused = keyboard?.active == true && card.key == focused,
+                                        previewHeight = previewHeight, imageHeight = imageHeight, recordsHeightDp = stableRecordsHeight,
+                                        favorite = favorite, transparent = isText && itemExpanded,
+                                        compact = compact,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = {
+                                            focusedKey = card.key
+                                            if (swipeRevealed) collapse()
+                                            else if (selecting) selected = if (chosen) selected - card.key else selected + card.key
+                                            else when (card) {
+                                                is ClipboardCard.Text -> onSelectText(card.item.text)
+                                                is ClipboardCard.Image -> onSelectImage(card.item)
+                                            }
+                                        }, onLongClick = {
+                                            // 文字和图片长按都进多选（用户 12-05）：图片不再弹长按菜单。
+                                            if (!selecting) {
+                                                selecting = true
+                                                selected = setOf(card.key)
+                                                expandedKey = null
+                                                revealedKey = null
+                                            } else {
+                                                selected = if (chosen) selected - card.key else selected + card.key
+                                            }
+                                        })
+                                    // (ˇ) 命中区：宽约一个半汉字，高等于一行文字，多行时在这块文字区垂直居中。
+                                    if (isText && !selecting) {
+                                        val toggleWidth = with(cardDensity) { 24.sp.toDp() }
+                                        val toggleHeight = with(cardDensity) { 23.sp.toDp() }
+                                        Box(Modifier.align(Alignment.CenterEnd)
+                                            // 这里只在未多选时画；置顶的文字条此时锁在文字最左边，
+                                            // 右边没有角标，不能再多让 28dp（用户 12-10：置顶时 (ˇ) 向左错位）。
+                                            .padding(end = 4.dp)
+                                            .width(toggleWidth).height(toggleHeight)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable(role = Role.Button, enabled = !swipeRevealed,
+                                                onClickLabel = if (itemExpanded) "收起操作" else "展开操作",
+                                                onClick = { expandedKey = if (itemExpanded) null else card.key })
+                                            .testTag("clipboard-actions-toggle:${card.key}"),
+                                            contentAlignment = Alignment.Center) {
+                                            Icon(if (itemExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                                null, Modifier.size(with(cardDensity) { 18.sp.toDp() }), tint = colors.onSurfaceVariant)
+                                        }
+                                    }
+                                }
+                                if (itemExpanded) {
+                                    ClipboardQuickActionsBar(quickActions(card as ClipboardCard.Text),
+                                        Modifier.fillMaxWidth().testTag("clipboard-actions-bar:${card.key}"),
+                                        insideCard = true)
+                                }
+                                // 紧凑布局的分隔线：跟卡片一起平移（按钮露出来时不会横穿那几个方块）。
+                                if (compact && divider) {
+                                    HorizontalDivider(Modifier.fillMaxWidth(), thickness = .5.dp,
+                                        color = colors.onSurface.copy(alpha = .12f))
+                                }
+                            }
+                        }
+                    }
                     }
                 }
                 // 多选时在自定义分组里：记录排成「排列」面板那样的一条一行，点选、长按拖动排序（用户 11-14）。
@@ -840,7 +1240,8 @@ internal fun ClipboardBoardView(
                 // A different category or photo feed must own a different lazy composition.
                 // Merely clearing records does not immediately clear fade-out item layers.
                 else key(tab.key, searchQuery, listLayout, photoAccess, galleryPhotosEnabled) {
-                    LazyVerticalStaggeredGrid(StaggeredGridCells.Fixed(columns), Modifier.fillMaxSize().testTag("clipboard-records"),
+                    LazyVerticalStaggeredGrid(StaggeredGridCells.Fixed(columns),
+                    Modifier.fillMaxSize().testTag("clipboard-records").nestedScroll(quickBarScroll),
                     state = gridState,
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp), verticalItemSpacing = 6.dp) {
@@ -867,7 +1268,7 @@ internal fun ClipboardBoardView(
                             Modifier.padding(vertical = 24.dp), color = colors.onSurfaceVariant, fontSize = 14.sp)
                     }
                     fun LazyStaggeredGridScope.records(records: List<ClipboardCard>, fixedRecords: Boolean) {
-                        items(records, key = { it.key }) { card ->
+                        itemsIndexed(records, key = { _, card -> card.key }) { index, card ->
                             RecordCard(card, fixedRecords,
                                 // Pins are one line; a recent picture follows 「图片高度」 (user 11-09), never
                                 // taller than part of the board, so a tall screenshot does not fill it.
@@ -879,7 +1280,11 @@ internal fun ClipboardBoardView(
                                 modifier = Modifier.animateItem(
                                     fadeInSpec = keyboardPanelMotion(true),
                                     placementSpec = keyboardPanelMotion(pinsActuallyExpanded),
-                                    fadeOutSpec = keyboardPanelMotion(false)))
+                                    fadeOutSpec = keyboardPanelMotion(false)),
+                                // 紧凑布局：每两条之间一条细横线，最后一条不画。
+                                divider = index < records.lastIndex,
+                                // 每栏第一条：露出层不用往上补行距（上面没有分割线）。
+                                firstRow = index == 0)
                         }
                     }
                     // 多选时每一栏前面一行自己的全选圈（用户 11-11）。
@@ -934,6 +1339,112 @@ internal fun ClipboardBoardView(
                     }
                 }
             }
+            // 底部快捷功能条：上滑浏览时隐藏、下滑时显示。隐藏时连整行高度一起收起，
+            // 让下层的剪贴板文字露出来（用户 12-05）。按钮组成可以在「更多」里改。
+            if (showControls) {
+                val quickBarHeight by animateDpAsState(
+                    targetValue = if (quickBarVisible.value) 44.dp else 0.dp,
+                    animationSpec = keyboardPanelMotion(quickBarVisible.value), label = "clipboard-quick-bar-height")
+                @Composable
+                fun Bar1Button(id: String) {
+                    when (id) {
+                        ClipboardQuickBarConfig.BAR1_LOCK -> CompactClipboardAction(
+                            if (closeAfterPaste == true) Icons.Default.LockOpen else Icons.Default.Lock,
+                            if (closeAfterPaste == true) "解锁剪贴板（上屏后关闭）" else "锁定剪贴板（上屏后不关闭）",
+                            { closeAfterPaste?.let { onCloseAfterPasteChange(!it) } },
+                            "clipboard-quick-lock", enabled = closeAfterPaste != null)
+                        ClipboardQuickBarConfig.BAR1_SEARCH -> onOpenSearch?.let {
+                            CompactClipboardAction(Icons.Default.Search, "搜索剪贴板", it, "clipboard-quick-search")
+                        }
+                        ClipboardQuickBarConfig.BAR1_ADD -> addPinned?.let {
+                            CompactClipboardAction(Icons.Default.Add,
+                                (tab as? ClipboardTab.Group)?.let { group -> "新增到「${group.label}」" } ?: "新增固定内容",
+                                it, "clipboard-add-pinned")
+                        }
+                        ClipboardQuickBarConfig.BAR1_MORE -> CompactClipboardAction(Icons.Default.MoreHoriz, "更多操作", {
+                            moreAnchor = menuPosition(moreBounds[0], false); menu = !menu
+                        }, "clipboard-more", modifier = Modifier.onGloballyPositioned { moreBounds[0] = it.boundsInRoot() })
+                        ClipboardQuickBarConfig.BAR1_SETTINGS -> onOpenSettings?.let {
+                            CompactClipboardAction(Icons.Default.Settings, "设置剪贴板", it, "clipboard-quick-settings")
+                        }
+                        // 「…」菜单里的整板操作，也都能放到功能条1（用户 12-05）。
+                        ClipboardQuickBarConfig.BAR1_SELECT -> CompactClipboardAction(Icons.Default.DoneAll, "多选", {
+                            selecting = true; selected = emptySet(); expandedKey = null; revealedKey = null
+                        }, "clipboard-quick-select", enabled = cards.isNotEmpty())
+                        ClipboardQuickBarConfig.BAR1_CUSTOMIZE -> CompactClipboardAction(Icons.Default.Edit, "自定义快捷条", {
+                            customizing = true
+                        }, "clipboard-quick-customize")
+                        // 回到顶部：滑到很下面时一键回第一条。故意不按「是否已滚动」置灰——
+                        // 那要在这一行里读滚动状态，滑一下整个快捷条都会重组，反而卡。
+                        ClipboardQuickBarConfig.BAR1_TOP -> CompactClipboardAction(
+                            Icons.Default.VerticalAlignTop, "回到顶部", {
+                                scope.launch { gridState.animateScrollToItem(0) }
+                            }, "clipboard-quick-top")
+                        ClipboardQuickBarConfig.BAR1_IMAGE -> CompactClipboardAction(Icons.Default.Image,
+                            "添加图片", onPick, "clipboard-quick-pick")
+                        ClipboardQuickBarConfig.BAR1_OCR -> onRecognizeDocument?.let { action ->
+                            CompactClipboardAction(Icons.Default.DocumentScanner, "拍照识别", action, "clipboard-quick-ocr")
+                        }
+                        ClipboardQuickBarConfig.BAR1_PHOTOS -> CompactClipboardAction(Icons.Default.PhotoLibrary,
+                            if (photoAccess) "关闭最近截图" else "启用最近截图", onPhotoAccess, "clipboard-quick-photos")
+                        ClipboardQuickBarConfig.BAR1_SYNC -> onPullRemote?.let { action ->
+                            CompactClipboardAction(Icons.Default.Sync, "同步", action, "clipboard-quick-sync")
+                        }
+                        ClipboardQuickBarConfig.BAR1_GROUPS -> onManageGroups?.let { action ->
+                            CompactClipboardAction(Icons.Default.Folder, "管理分组", { action(null) }, "clipboard-quick-groups")
+                        }
+                        ClipboardQuickBarConfig.BAR1_CLOSE_PASTE -> closeAfterPaste?.let { on ->
+                            CompactClipboardAction(Icons.Default.CheckBox, "上屏后自动关闭剪贴板",
+                                { onCloseAfterPasteChange(!on) }, "clipboard-quick-close-paste")
+                        }
+                        ClipboardQuickBarConfig.BAR1_CLEAR -> {
+                            val unfixed = all.filterNot { it.key in pins || it.key in groups.members }
+                            CompactClipboardAction(Icons.Default.DeleteOutline, "清空未固定", {
+                                deleteAnchor = moreAnchor
+                                clearingAll = onClearUnpinned != null
+                                deleting = unfixed
+                            }, "clipboard-quick-clear", enabled = unfixed.isNotEmpty())
+                        }
+                        ClipboardQuickBarConfig.BAR1_CLOSE_BOARD -> CompactClipboardAction(Icons.Default.Close,
+                            "关闭剪贴板", onBack, "clipboard-quick-close")
+                    }
+                }
+                if (selecting) {
+                    // 多选时这条常驻（不随滚动隐藏），换成 全选 / 取消 / 删除(n)（用户 12-05 图2）。
+                    val allChosen = cards.isNotEmpty() && cards.all { it.key in selected }
+                    Row(Modifier.fillMaxWidth().height(44.dp).testTag("clipboard-selection-bar")
+                        .padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        CompactClipboardAction(
+                            if (allChosen) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                            if (allChosen) "取消全选" else "全选", {
+                                selected = if (allChosen) emptySet() else cards.mapTo(mutableSetOf()) { it.key }
+                            }, "clipboard-select-all", enabled = cards.isNotEmpty(),
+                            label = if (compactControls) null else "全选")
+                        Spacer(Modifier.weight(1f))
+                        CompactClipboardAction(Icons.Default.Close, "取消多选", {
+                            selecting = false
+                            selected = emptySet()
+                        }, "clipboard-cancel-selection", label = if (compactControls) null else "取消")
+                        CompactClipboardAction(Icons.Default.DeleteOutline, "删除所选 ${selected.size} 条", {
+                            requestDelete(cards.filter { it.key in selected }, menuPosition(deleteBounds[0], false))
+                        }, "clipboard-delete-selected", enabled = selected.isNotEmpty(),
+                            label = if (compactControls) null else "删除(${selected.size})",
+                            modifier = Modifier.onGloballyPositioned { deleteBounds[0] = it.boundsInRoot() })
+                    }
+                } else {
+                Box(Modifier.fillMaxWidth().height(quickBarHeight).testTag("clipboard-quick-bar")
+                    .combinedClickable(onClick = {}, onLongClick = { customizing = true },
+                        onLongClickLabel = "自定义快捷条"),
+                    contentAlignment = Alignment.Center) {
+                    if (quickBarVisible.value) Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically) {
+                        bar1Actions.forEach { Bar1Button(it) }
+                    }
+                }
+                }
+            }
         }
         itemMenu?.let { anchor ->
             val card = anchor.card
@@ -941,9 +1452,9 @@ internal fun ClipboardBoardView(
                 add(LongPressMenuEntry(Icons.Default.PushPin, if (card.key in pins) "取消固定" else "固定") {
                     onPinsChange(if (card.key in pins) pins - card.key else pins + card.key)
                 })
-                // 删除放在第二个（#414：最常用，放最底下要滑才看得到；点了还有确认）。
+                // 删除放在第二个（#414：最常用，放最底下要滑才看得到）。单条删除不必再确认（用户 12-10）。
                 add(LongPressMenuEntry(Icons.Default.DeleteOutline, "删除", colors.error) {
-                    deleteAnchor = anchor.position; deleting = listOf(card)
+                    requestDelete(listOf(card), anchor.position)
                 })
                 if (groups.groups.isNotEmpty() || onManageGroups != null) {
                     add(LongPressMenuEntry(Icons.Default.Folder, groups.groupOf(card.key)?.let { "分组：${it.name}" } ?: "分组",
@@ -989,7 +1500,8 @@ internal fun ClipboardBoardView(
             val key = anchor.card.key
             val current = groups.groupOf(key)?.id
             val actions = buildList {
-                groups.groups.forEach { group ->
+                // 「收藏」是内置分组，和自带分类一样不进「放入分组」（用户 12-10）：收藏走⭐/右滑。
+                groups.ownGroups.forEach { group ->
                     add(LongPressMenuEntry(if (group.id == current) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
                         group.name, tag = "clipboard-group:${group.id}") { assignGroup(setOf(key), group.id) })
                 }
@@ -998,7 +1510,7 @@ internal fun ClipboardBoardView(
                 })
                 onManageGroups?.let { manage ->
                     // No group yet: the group made on the settings page takes this record (tablet 11-05).
-                    val creating = groups.groups.isEmpty()
+                    val creating = groups.ownGroups.isEmpty()
                     add(LongPressMenuEntry(if (creating) Icons.Default.Add else Icons.Default.Settings,
                         if (creating) "新建分组" else "管理分组", tag = "clipboard-group-manage") {
                         manage(key.takeIf { creating })
@@ -1009,6 +1521,40 @@ internal fun ClipboardBoardView(
             LongPressMenuOverlay(anchor.position.bounds, anchor.position.occupied,
                 onDismiss = { groupMenu = null }, menuItems = actions, title = "放入分组",
                 highlightCorner = anchor.position.corner, tag = "clipboard-group-menu",
+                focusedIndex = menuFocus.takeIf { keyboard?.active == true })
+        }
+        // 多选时「分组」键：同一套「放入分组」，只是把所选的全部一起放进去（用户 12-10）。
+        batchGroupAnchor?.let { anchor ->
+            val keys = selected
+            val actions = buildList {
+                groups.ownGroups.forEach { group ->
+                    add(LongPressMenuEntry(
+                        if (keys.isNotEmpty() && keys.all { groups.members[it] == group.id }) Icons.Default.CheckCircle
+                        else Icons.Default.RadioButtonUnchecked,
+                        group.name, tag = "clipboard-group:${group.id}") {
+                        assignGroup(keys, group.id)
+                        batchGroupAnchor = null; selecting = false; selected = emptySet()
+                    })
+                }
+                if (keys.any { it in groups.members }) add(LongPressMenuEntry(Icons.Default.Close, "移出分组",
+                    tag = "clipboard-group-leave") {
+                    assignGroup(keys, null)
+                    batchGroupAnchor = null; selecting = false; selected = emptySet()
+                })
+                onManageGroups?.let { manage ->
+                    val creating = groups.ownGroups.isEmpty()
+                    add(LongPressMenuEntry(if (creating) Icons.Default.Add else Icons.Default.Settings,
+                        if (creating) "新建分组" else "管理分组", tag = "clipboard-group-manage") {
+                        // 新建的分组要给一批记录用：先建好，回来再点一次「分组」。
+                        batchGroupAnchor = null
+                        manage(null)
+                    })
+                }
+            }
+            keyboardMenuEntries[0] = actions
+            LongPressMenuOverlay(anchor.bounds, anchor.occupied,
+                onDismiss = { batchGroupAnchor = null }, menuItems = actions, title = "放入分组",
+                highlightCorner = anchor.corner, tag = "clipboard-group-menu",
                 focusedIndex = menuFocus.takeIf { keyboard?.active == true })
         }
         if (menu) {
@@ -1045,6 +1591,9 @@ internal fun ClipboardBoardView(
         }
         deleting?.let { records ->
             val imageCount = records.count { it is ClipboardCard.Image }
+            val keptInFavorites = if (isFavoriteTab || clearingAll) 0 else records.count {
+                favoriteGroupId != null && groups.members[it.key] == favoriteGroupId
+            }
             // Clearing all counts the whole unfixed history, including pages not read yet.
             val textCount = if (clearingAll && unpinnedTextTotal >= 0) unpinnedTextTotal else records.size - imageCount
             val title = when {
@@ -1054,15 +1603,7 @@ internal fun ClipboardBoardView(
             }
             val actions = listOf(
                 CompactActionMenuEntry(Icons.Default.DeleteOutline, "删除", colors.error, tag = "clipboard-confirm-delete") {
-                    val clearAll = clearingAll && onClearUnpinned != null
-                    clearingAll = false
-                    val keys = records.mapTo(mutableSetOf()) { it.key }
-                    removing = removing + keys
-                    if (clearAll) onClearUnpinned?.invoke(records) else onRemove(records)
-                    onPinsChange(pins - keys)
-                    // A deleted record leaves its group.
-                    keys.filter { it in groups.members }.takeIf { it.isNotEmpty() }?.let { onAssignGroup(it.toSet(), null) }
-                    selected = emptySet(); selecting = false
+                    deleteRecords(records)
                 },
                 CompactActionMenuEntry(Icons.Default.Close, "取消", tag = "clipboard-cancel-delete") {},
             )
@@ -1071,8 +1612,19 @@ internal fun ClipboardBoardView(
             LongPressMenuOverlay(deleteAnchor.bounds, deleteAnchor.occupied, onDismiss = { deleting = null; clearingAll = false },
                 menuItems = actions, title = title, focusedIndex = menuFocus.takeIf { keyboard?.active == true },
                 highlightCorner = deleteAnchor.corner,
-                message = if (imageCount > 0) "只移除剪贴板记录，保留原始图片。" else null,
+                message = when {
+                    keptInFavorites > 0 -> "其中 $keptInFavorites 条在收藏里，只从主页移除，收藏里仍保留。"
+                    imageCount > 0 -> "只移除剪贴板记录，保留原始图片。"
+                    else -> null
+                },
                 tag = "clipboard-delete-menu", surfaceTag = "clipboard-board-action-card")
+        }
+        if (customizing) {
+            menu = false
+            // 这一页没有取消 / 保存：每改一条就写一次偏好，返回（或点空白处）就是收起来。
+            ClipboardQuickBarCustomizer(bar1Actions, bar2Actions,
+                onDismiss = { customizing = false },
+                onChange = { b1, b2 -> onQuickBarsSaved?.invoke(b1, b2) })
         }
     }
 }
@@ -1100,6 +1652,39 @@ private fun CompactClipboardFilter(label: String, isSelected: Boolean, onClick: 
     }
 }
 
+/**
+ * 左滑/右滑露出来的底色只画「卡片不在」的那一块：
+ * 按当前的拖动位移，用「这一格的形状」减去「卡片自己的形状」。
+ *
+ * 原来是把整条色块按卡片的直角边缘切开（clipRect），卡片的圆角是往里收的弧线，
+ * 直角切边接不上弧线，接缝处就留出一道深色月牙，看着像卡片被啃掉一个角（用户 12-10 红框）。
+ * 这里把卡片整块挖掉，弧线外面的缺口一并被底色填上，接缝就严丝合缝。
+ *
+ * 注意必须用 Difference（「这一格」减「卡片」），不能用 EvenOdd 的异或：右滑时卡片被推到
+ * 本格右边界之外，异或会把「只有卡片、没有这一格」的那部分也算成要画的区域，结果卡片
+ * 右上、右下两个圆角被啃出的缺口反而被涂上一块黄色（用户 12-10 右滑右侧出黄底）。
+ *
+ * @param forward true 只画右滑（卡片右移、露左边）的那一侧，false 只画左滑露出的那一侧。
+ * @param bottomInsetPx 这一格底部不属于卡片的部分（紧凑布局的分隔线），让出来不盖住。
+ * @param topOutsetPx 往上多画多少（紧凑布局要把这 6dp 行距补上，才贴得到上一条的分割线）。
+ */
+private fun Modifier.clipOutsideCard(
+    cornerPx: Float,
+    bottomInsetPx: Float,
+    topOutsetPx: Float = 0f,
+    forward: Boolean,
+    offset: () -> Float,
+): Modifier = drawWithContent {
+    val x = offset()
+    if (if (forward) x <= 0f else x >= 0f) return@drawWithContent
+    val top = -topOutsetPx
+    val bottom = (size.height - bottomInsetPx).coerceAtLeast(top)
+    val cell = Path().apply { addRoundRect(RoundRect(0f, top, size.width, bottom, cornerPx, cornerPx)) }
+    val card = Path().apply { addRoundRect(RoundRect(x, top, size.width + x, bottom, cornerPx, cornerPx)) }
+    val region = Path().apply { op(cell, card, PathOperation.Difference) }
+    clipPath(region) { this@drawWithContent.drawContent() }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ClipboardRecordCard(
@@ -1109,6 +1694,12 @@ private fun ClipboardRecordCard(
     imageHeight: ClipboardImageHeight = ClipboardImageHeight.STANDARD, recordsHeightDp: Float = Float.MAX_VALUE,
     /** A kept password not asked to be shown: dots instead of its text (#95). */
     masked: Boolean = false,
+    /** 在常用语分组里：文字前的小黄星。 */
+    favorite: Boolean = false,
+    /** 展开后外层已经画了整张卡片，这里只画内容。 */
+    transparent: Boolean = false,
+    /** 紧凑布局：一条一行、不画圆角边框和底色，只留内容（用户 12-06）。 */
+    compact: Boolean = false,
     onClick: () -> Unit, onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1120,36 +1711,87 @@ private fun ClipboardRecordCard(
     val liquid = com.kingzcheung.xime.ui.theme.LiquidGlass.surfacesOn()
     BoxWithConstraints(modifier.fillMaxWidth()
         .then(if (previewHeight != null) Modifier.height(previewHeight) else Modifier)
-        .clip(shape)
-        .background(frostedKeyColor(if (highlighted) colors.secondaryContainer else clipboardCardColor(),
-            colors.onSurface, glass))
-        // 黑白主题深色是纯黑底：卡片不铺灰，靠描边看出边界（与设置页卡片的 idleBorderAlpha 一致，#82）。
-        // 液态玻璃：没选中的卡片用按键同款细亮边代替淡描边；选中、键盘焦点的 2dp 强调色描边不变。
-        .then(if (!highlighted && liquid) Modifier.liquidGlassEdge(clipboardCardCorner(oneLine))
-            else Modifier.border(if (highlighted) 2.dp else .5.dp,
-                if (highlighted) colors.primary
-                else colors.onSurface.copy(alpha = if (colors.surface.isNearBlack()) idleBorderAlpha(colors.surface) else .08f), shape))
+        .then(if (transparent || compact) Modifier else Modifier
+            .clip(shape)
+            .background(frostedKeyColor(if (highlighted) colors.secondaryContainer else clipboardCardColor(),
+                colors.onSurface, glass))
+            // 黑白主题深色是纯黑底：卡片不铺灰，靠描边看出边界（与设置页卡片的 idleBorderAlpha 一致，#82）。
+            // 液态玻璃：没选中的卡片用按键同款细亮边代替淡描边；选中、键盘焦点的 2dp 强调色描边不变。
+            .then(if (!highlighted && liquid) Modifier.liquidGlassEdge(clipboardCardCorner(oneLine))
+                else Modifier.border(if (highlighted) 2.dp else .5.dp,
+                    if (highlighted) colors.primary
+                    else colors.onSurface.copy(alpha = if (colors.surface.isNearBlack()) idleBorderAlpha(colors.surface) else .08f), shape)))
         .semantics { focused = keyboardFocused; if (selecting) selected = chosen }
         .testTag("clipboard-card:${card.key}")
         .combinedClickable(role = if (selecting) Role.Checkbox else Role.Button,
             onClick = onClick, onLongClick = onLongClick,
             onLongClickLabel = if (selecting) "切换选择" else "更多操作")) {
+        // 多选时左上角有个 (o) 角标（见文件末尾的 Badge，从 4dp 起、20dp 宽），它压在文字和
+        // 前面那排⭐🔒上很难看：文字和图标一起让开 28dp，多出来的那几个图标再往后顺延（用户 12-10）。
+        val iconCount = (if (favorite) 1 else 0) + (if (pinned) 1 else 0)
+        val iconStart = if (selecting) 30.dp else 6.dp
+        // 一个 15dp 图标 + 4dp 间隔；两个再加中间 3dp 的间距。
+        val iconSpan = when (iconCount) {
+            2 -> 32.dp
+            1 -> 20.dp
+            else -> 0.dp
+        }
+        val textStart = when {
+            selecting -> if (iconCount == 0) 28.dp else iconStart + iconSpan
+            iconCount >= 2 -> 40.dp
+            iconCount == 1 -> 26.dp
+            compact -> 12.dp
+            else -> 8.dp
+        }
         when (card) {
-            is ClipboardCard.Text -> Text(if (masked) com.kingzcheung.xime.clipboard.ClipboardLinkChoices.SENSITIVE_MASK
-                else clipboardPreviewText(card.item.text),
-                // A one-line record is as tall as a pinned row and its line sits in the middle; the old
-                // 48dp floor left a strip under the text (user 10-30). Longer text grows the card.
-                Modifier.align(Alignment.CenterStart).fillMaxWidth()
-                    .heightIn(min = if (previewHeight == null) ClipboardPinnedRowHeight else 0.dp)
-                    .wrapContentHeight(Alignment.CenterVertically)
-                    .padding(start = if (selecting || pinned) 28.dp else 8.dp,
-                        // 右下角「⋯」只让出 16dp（三个点画在最右边一窄条），一行记录照旧一行高（让 36dp 时 400dp 宽两列十个字就折成两行）。
-                        end = if (!selecting) 16.dp else if (pinned) 26.dp else 8.dp,
-                        top = if (oneLine) 0.dp else 8.dp, bottom = if (oneLine) 0.dp else 8.dp),
-                color = if (highlighted) colors.onSecondaryContainer else colors.onSurface,
-                fontSize = 16.sp, lineHeight = 23.sp,
-                maxLines = if (oneLine) 1 else if (previewHeight != null) 3 else maxLines,
-                overflow = TextOverflow.Ellipsis)
+            is ClipboardCard.Text -> {
+                // 收藏的⭐和置顶的锁排成一小排（用户 12-06）：两个都显示时不再叠在一起，
+                // 起点都从 6dp 起、跟着第一行文字垂直居中；字数按几个图标留（见下面的 start）。
+                if (favorite || pinned) {
+                    val onOneLine = oneLine || compact
+                    Row(
+                        modifier = Modifier
+                            .align(if (onOneLine) Alignment.CenterStart else Alignment.TopStart)
+                            .padding(start = iconStart, top = if (onOneLine) 0.dp else 11.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (favorite) Icon(Icons.Default.Star, "已收藏", Modifier.size(15.dp),
+                            tint = Color(0xFFFFC107))
+                        if (pinned) Box(Modifier.testTag("clipboard-pin:${card.key}")) {
+                            Icon(Icons.Default.Lock, "已固定", Modifier.size(14.dp),
+                                tint = colors.onSurfaceVariant)
+                        }
+                    }
+                }
+                Text(if (masked) com.kingzcheung.xime.clipboard.ClipboardLinkChoices.SENSITIVE_MASK
+                    else clipboardPreviewText(card.item.text),
+                    // A one-line record is as tall as a pinned row and its line sits in the middle; the old
+                    // 48dp floor left a strip under the text (user 10-30). Longer text grows the card.
+                    Modifier.align(Alignment.CenterStart).fillMaxWidth()
+                        .heightIn(min = when {
+                            // 固定内容那一栏本身已经固定成一行高（40dp），这里不再压自己的最小高度。
+                            compact -> if (previewHeight == null) CompactClipboardRowHeight else 0.dp
+                            previewHeight == null -> ClipboardPinnedRowHeight
+                            else -> 0.dp
+                        })
+                        .wrapContentHeight(Alignment.CenterVertically)
+                        .padding(start = textStart,
+                            // 右侧只给 (ˇ) 留一点位置（作者加的「⋯」按钮已按用户 12-06 要求去掉，长按仍出菜单）。
+                            end = when {
+                                compact -> 26.dp
+                                !selecting -> 16.dp
+                                pinned -> 26.dp
+                                else -> 8.dp
+                            },
+                            // 紧凑一条一行：上下各留一点，行高见 CompactClipboardRowHeight。
+                            top = if (compact && previewHeight == null) 10.dp else if (oneLine) 0.dp else 8.dp,
+                            bottom = if (compact && previewHeight == null) 10.dp else if (oneLine) 0.dp else 8.dp),
+                    color = if (highlighted) colors.onSecondaryContainer else colors.onSurface,
+                    fontSize = if (compact) 15.sp else 16.sp, lineHeight = if (compact) 21.sp else 23.sp,
+                    maxLines = if (compact || oneLine) 1 else if (previewHeight != null) 3 else maxLines,
+                    overflow = TextOverflow.Ellipsis)
+            }
             is ClipboardCard.Image -> {
                 val context = LocalContext.current
                 val density = LocalDensity.current
@@ -1190,23 +1832,57 @@ private fun ClipboardRecordCard(
                 }
             }
         }
-        if (pinned) {
+        // 文字条的锁已经跟着⭐排在文字前（见上），这里只处理图片和多选时的角标。
+        if (pinned && (selecting || card !is ClipboardCard.Text)) {
             val atStart = !selecting && card is ClipboardCard.Text
             val corner = if (atStart) Alignment.CenterStart else if (oneLine) Alignment.CenterEnd else Alignment.TopEnd
             ClipboardCardBadge(Icons.Default.Lock, "已固定",
                 Modifier.align(corner).padding(4.dp), "clipboard-pin:${card.key}")
         }
-        if (!selecting && card is ClipboardCard.Text) {
-            Box(Modifier.align(Alignment.BottomEnd).size(28.dp, 40.dp)
-                .testTag("clipboard-card-more:${card.key}")
-                .clickable(role = Role.Button, onClick = onLongClick), contentAlignment = Alignment.CenterEnd) {
-                Icon(Icons.Default.MoreVert, "更多操作", Modifier.size(18.dp), tint = colors.onSurfaceVariant)
-            }
-        }
         if (selecting) {
             ClipboardCardBadge(if (chosen) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
                 if (chosen) "已选" else "未选", Modifier.align(Alignment.TopStart).padding(4.dp)
                     .semantics { selected = chosen; role = Role.Checkbox }, "clipboard-selection:${card.key}")
+        }
+    }
+}
+
+/** 功能条2 的一个按钮：图标在上、文字在下，横向排列可滑。 */
+private data class ClipboardQuickAction(
+    val icon: ImageVector, val label: String, val tag: String,
+    val tint: Color? = null, val configId: String = "", val onClick: () -> Unit,
+)
+
+/**
+ * 展开某条文字后出现的功能条2：按钮固定宽度、彼此留间隔，LazyRow 横向滚动，
+ * 右侧放不下的按钮滑一下就能看到（用户 12-05）。
+ */
+@Composable
+private fun ClipboardQuickActionsBar(actions: List<ClipboardQuickAction>, modifier: Modifier = Modifier,
+    insideCard: Boolean = false) {
+    val colors = MaterialTheme.colorScheme
+    val glass = LocalKeyboardInputPreferences.current.frostedGlass
+    // 展开时整条（文字 + 功能条）是同一张卡片，条本身不再画自己的底色和圆角。
+    val barModifier = if (insideCard) modifier.padding(vertical = 2.dp) else modifier
+        .clip(RoundedCornerShape(10.dp))
+        .background(frostedKeyColor(clipboardCardColor(), colors.onSurface, glass))
+        .padding(vertical = 4.dp)
+    LazyRow(barModifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        contentPadding = PaddingValues(horizontal = 6.dp)) {
+        items(actions.size, key = { actions[it].tag }) { index ->
+            val action = actions[index]
+            val tint = action.tint ?: colors.onSurfaceVariant
+            Column(Modifier.width(64.dp).clip(RoundedCornerShape(8.dp))
+                .clickable(role = Role.Button, onClickLabel = action.label, onClick = action.onClick)
+                .testTag(action.tag)
+                .padding(vertical = 4.dp, horizontal = 2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center) {
+                Icon(action.icon, null, Modifier.size(22.dp), tint = tint)
+                Spacer(Modifier.height(2.dp))
+                Text(action.label, color = tint, fontSize = 11.sp, lineHeight = 15.sp, maxLines = 1)
+            }
         }
     }
 }
@@ -1344,6 +2020,8 @@ private fun PinsFoldPill(label: String, expanded: Boolean, content: Color, modif
 /** One fixed height for a pinned record: a single line of text, or a thin strip of a picture. */
 internal val ClipboardPinnedRowHeight = 40.dp
 
+/** 紧凑布局一条文字的高度（用户 12-06）：一行字 + 上下各 10dp。 */
+internal val CompactClipboardRowHeight = 42.dp
 /**
  * Cards sit just above the panel in the theme's own colors (dark panel → slightly lighter dark
  * card, light panel → slightly darker light card), instead of a fixed mid gray.

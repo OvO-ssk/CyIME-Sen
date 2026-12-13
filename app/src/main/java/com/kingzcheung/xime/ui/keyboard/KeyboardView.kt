@@ -292,8 +292,10 @@ fun KeyboardView(
     val candidateStripExtended by viewModel.candidateStripExtended.collectAsStateWithLifecycle()
     // 符号页与数字页同属键盘页：直接换页，不走工具覆盖层的揭幕动画，也不在动画期间吞掉点击。
     val symbolPageSwap = ((page as? KeyboardPage.Overlay) ?: retainedOverlay)?.route is OverlayRoute.Symbol
+    // 剪贴板不播揭幕幕布：打开就按 47% 高度直接出现，不做自上而下的展开动画（用户 12-06）。
+    val clipboardOverlaySwap = ((page as? KeyboardPage.Overlay) ?: retainedOverlay)?.route is OverlayRoute.Clipboard
     val overlayReveal = rememberKeyboardPanelRevealState(page is KeyboardPage.Overlay, overlayVisibility,
-        instant = symbolPageSwap)
+        instant = symbolPageSwap || clipboardOverlaySwap)
     val candidateReveal = rememberKeyboardPanelRevealState(candidatePageExpanded)
     val singleCharFilter by viewModel.singleCharFilter.collectAsStateWithLifecycle()
 
@@ -1256,10 +1258,8 @@ fun KeyboardView(
                 is ToolbarButtonItem.Builtin -> when (item.button) {
                     ToolbarButton.EMOJI -> ({ viewModel.toggleOverlay(OverlayRoute.Emoji) })
                     ToolbarButton.CLIPBOARD -> ({
-                        // 从「常用语」直接切到「剪贴板」时，定位到「全部」（#874）。
-                        if (((page as? KeyboardPage.Overlay)?.route as? OverlayRoute.Clipboard)?.phrases == true) {
-                            com.kingzcheung.xime.clipboard.ClipboardManager.getInstance(quickContext).clearBoardPosition()
-                        }
+                        // 进剪贴板一律从「全部」最顶上开始（用户 12-07）：不再恢复上次翻到的位置，
+                        // 所以从「收藏」切过来也不用额外清位置。
                         viewModel.toggleOverlay(OverlayRoute.Clipboard(0))
                     })
                     ToolbarButton.PHRASES -> ({
@@ -2050,6 +2050,13 @@ fun KeyboardView(
                         callbacks.onDismissClipboardPreview?.invoke()
                         viewModel.showOverlay(OverlayRoute.Clipboard(0))
                     },
+                    // 胶囊上的「分词」（用户 12-07）：先把这行收起来，再拿刚复制的原文打开分词页。
+                    // 这里通常停在主键盘（不是覆盖页），pushOverlay 只在已经是覆盖页时才生效，必须用 showOverlay。
+                    onSplitClipboardText = { text ->
+                        toolbarFeedback()
+                        callbacks.onDismissClipboardPreview?.invoke()
+                        viewModel.showOverlay(OverlayRoute.SplitWords(text))
+                    },
                     onClipboardImageSelect = callbacks.onClipboardImageSelect,
                     onExpandClipboardImages = callbacks.onExpandClipboardImages,
                     onCandidateSelect = select@{ index ->
@@ -2236,7 +2243,9 @@ fun KeyboardView(
             Spacer(Modifier.onPlaced { aboveCandidateBarPx.intValue = it.positionInParent().y.roundToInt() })
             // Opening a tool must not insert a row and shrink the underlying handwriting canvas.
             // 「整行」拼音是候选栏上面多出来的一行，只给这条主候选栏（键盘已按 preeditStripDp 加高）。
-            if (!state.handwritingExpanded || candidatePageExpanded) {
+            // 分词页不画这条工具栏（用户 12-06：上方那条整条去掉，只留下面的返回和按词/按字分）。
+            val splitWordsPage = (page as? KeyboardPage.Overlay)?.route is OverlayRoute.SplitWords
+            if ((!state.handwritingExpanded || candidatePageExpanded) && !splitWordsPage) {
                 CompositionLocalProvider(LocalPreeditStripRow provides state.preeditStripDp.dp) { renderCandidateBar(page) }
             }
 
@@ -3111,20 +3120,24 @@ fun KeyboardView(
         }
 
         // A route change replaces only the panel content, never restarts the reveal host.
+            // 分词页上方没有工具栏了，面板从窗口最顶上开始（多出来的这一条高度都给词块）。
+            val splitWordsPanel = (page as? KeyboardPage.Overlay)?.route is OverlayRoute.SplitWords
             KeyboardPanelReveal(
                 visible = page is KeyboardPage.Overlay,
                 modifier = (handwritingOverlaySlot?.let { slot ->
                     Modifier.align(Alignment.BottomCenter).absoluteOffset(x = slot.offsetXDp.dp).width(slot.widthDp.dp)
                         .height((slot.heightDp - candidateBarHeightDp(candidateBarScaleState.floatValue * candidateZoom)).coerceAtLeast(0f).dp)
                 } ?: Modifier.fillMaxSize().padding(bottom = state.bottomRowDp.dp).belowCandidateBar(aboveCandidateBarPx,
-                    (candidateBarHeightDp(candidateBarScaleState.floatValue * candidateZoom) + state.preeditStripDp).dp))
+                    (if (splitWordsPanel) 0f else candidateBarHeightDp(candidateBarScaleState.floatValue * candidateZoom) + state.preeditStripDp).dp))
                     .testTag("keyboard-overlay"),
                 visibility = overlayVisibility,
                 revealState = overlayReveal,
                 gamepadLayer = 2,
             ) {
             // 面板里换页（菜单进剪贴板、表情和符号互换等）新页快速淡入；符号页打开没有揭幕，打开本身也淡入。
-            Box(Modifier.fillMaxSize().then(if (state.themeId == com.kingzcheung.xime.ui.theme.TransparentGlassTheme.ID &&
+            // 剪贴板不淡入：打开就是 47%，直接出现，不要动画（用户 12-06）。
+            Box(Modifier.fillMaxSize().then(if (retainedOverlay?.route is OverlayRoute.Clipboard ||
+                state.themeId == com.kingzcheung.xime.ui.theme.TransparentGlassTheme.ID &&
                 retainedOverlay?.route is OverlayRoute.Symbol) Modifier else Modifier.cySwapFadeIn(retainedOverlay?.route?.let { it::class },
                 fadeOnFirst = symbolPageSwap))) {
             when (val p = retainedOverlay) {
@@ -3191,7 +3204,9 @@ fun KeyboardView(
                         onBack = { viewModel.leaveClipboard() },
                         onClipboardTabChange = { viewModel.pushOverlay(OverlayRoute.Clipboard(it)) },
                         bottomPaddingDp = renderedBottomPaddingDp,
-                        modifier = panelMaterial.fillMaxWidth().fillMaxHeight(),
+                        // 玻璃下画实心底：背后那层窗口模糊收起时晚一帧，会留下遮罩和残影（用户 12-06）。
+                        modifier = Modifier.solidPanelBackground(keyboardBgColor).then(panelMaterial)
+                            .fillMaxWidth().fillMaxHeight(),
                         onQuickSendAddClick = {
                             viewModel.closeOverlay()
                             callbacks.onShowQuickSendForm?.invoke()
@@ -3213,7 +3228,8 @@ fun KeyboardView(
                         onCollapseImages = callbacks.onCollapseClipboardImages,
                         onRecognizeDocument = { viewModel.showOverlay(OverlayRoute.Ocr) },
                         onOpenSearch = callbacks.onClipboardSearchOpen,
-                        onTranslateText = callbacks.onClipboardTranslate?.takeIf { callbacks.clipboardTranslateAvailable() },
+                        // 翻译按钮按用户配置显示（用户 12-10）：没装 AI 改写插件时也留着，点它由宿主提示怎么装。
+                        onTranslateText = callbacks.onClipboardTranslate,
                         phrases = p.route.phrases,
                     )
                     is OverlayRoute.ToolbarCustomize -> ToolbarCustomizeView(
@@ -3334,15 +3350,27 @@ fun KeyboardView(
                     is OverlayRoute.SplitWords -> SplitWordsView(
                         text = p.route.text,
                         backgroundColor = keyboardBgColor,
-                        viewModel = viewModel,
-                        onBack = { viewModel.popOverlay() },
-                        onNavigateToQuickSend = { viewModel.pushOverlay(OverlayRoute.Clipboard(1)) },
-                        // 分词面板的字来自剪贴板：按粘贴上屏，不算打出来的字（11-27 打字统计一天 1.5 万字）。
-                        onConfirmText = { text ->
-                            callbacks.onClipboardPartSelect?.invoke(text, p.route.text) ?: callbacks.onCommitText?.invoke(text)
+                        // 从候选栏胶囊进来时是 showOverlay，backStack 是空的：popOverlay 什么都不做，
+                        // 左上角的返回就是死的（用户 12-10）。backFromOverlay 空栈时按关闭处理，
+                        // 从剪贴板进来则退回剪贴板，两条路径都对。
+                        onBack = { viewModel.backFromOverlay() },
+                        // 选中即临时上屏（组合区，带下划线）；离开这页时落成正文（用户 12-06）。
+                        onComposeText = { text -> callbacks.onClipboardPartCompose?.invoke(text) },
+                        onFinishCompose = { callbacks.onClipboardPartComposeDone?.invoke() },
+                        // 底部操作栏（用户 12-06）：复制走系统剪贴板，翻译和功能条2 同一个入口。
+                        // 「搜索」是跳到浏览器/搜索应用里搜（用户 12-06），不是回剪贴板主页的搜索框。
+                        onCopy = { text ->
+                            if (text.isNotEmpty()) {
+                                com.kingzcheung.xime.clipboard.ClipboardManager.getInstance(quickContext).copyToSystemClipboard(text)
+                                android.widget.Toast.makeText(quickContext, "已复制", android.widget.Toast.LENGTH_SHORT).show()
+                            }
                         },
+                        // 翻译和功能条2 同一个入口；没装插件时同样点得动，由宿主提示（用户 12-10）。
+                        onTranslate = callbacks.onClipboardTranslate,
+                        onSearch = { text -> if (text.isNotEmpty()) com.kingzcheung.xime.util.WebSearch.launch(quickContext, text) },
                         bottomPaddingDp = renderedBottomPaddingDp,
-                        modifier = panelMaterial.fillMaxWidth().fillMaxHeight()
+                        modifier = Modifier.solidPanelBackground(keyboardBgColor).then(panelMaterial)
+                            .fillMaxWidth().fillMaxHeight()
                     )
                     is OverlayRoute.ToolPanel -> InfoPanel(
                         title = state.toolPanelTitle,

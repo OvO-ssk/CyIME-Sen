@@ -5,3 +5,17 @@ app/src/main/assets/rime_japanese/README.md -whitespace
 app/src/main/assets/rime_japanese/LICENSE -whitespace
 # OCR 字符表按字节和目录 sha256 一致；Windows 上不能换成 CRLF (安装包直接打工作区文件)。
 app/src/main/assets/ocr/ppocr-v5/* -text
+
+# Kotlin/Gradle 文本统一 LF：本地在 Windows 上存成 CRLF 后，blob 里带着 \r，
+# 与上游（LF）合并会变成整文件冲突（1.16.11 同步时 9 个文件全段落冲突）。
+*.kt text eol=lf
+*.kts text eol=lf
+*.java text eol=lf
+*.xml text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.py text eol=lf
+*.sh text eol=lf
+*.toml text eol=lf
+*.pro text eol=lf
+*.properties text eol=lf

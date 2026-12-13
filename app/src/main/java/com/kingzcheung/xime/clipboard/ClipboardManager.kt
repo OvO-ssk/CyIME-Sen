@@ -446,6 +446,10 @@ class ClipboardManager private constructor(private val context: Context) {
         _pendingBoardCopy.compareAndSet(timestamp, null)
     }
 
+    /**
+     * 上次浏览到的位置。本分支的板子进面板一律从最顶上开始（用户 12-07），不再恢复；
+     * 这两个接口留着是给「常用语 → 剪贴板」那套判定用的（#874），以及作者 12-09 的单测。
+     */
     internal var boardPosition: ClipboardBoardPosition? = null
         private set
 
@@ -461,6 +465,18 @@ class ClipboardManager private constructor(private val context: Context) {
     internal fun restoreHistoryWindow(size: Int) {
         historyWindow.value = maxOf(HISTORY_PAGE, minOf(size, _unpinnedCount.value))
     }
+
+    /**
+     * 候选栏里「刚复制的内容」只提示一次（用户 12-07）：已经露过面的那条，下次弹出键盘不再重复冒出来。
+     * 记的是「露过面的最晚时间」，比它旧的一律不再提示；重新复制会带来更晚的时间，照旧提示。
+     */
+    internal var barAnnouncedAt: Long = 0L
+        private set
+
+    internal fun markBarAnnounced(items: List<ClipboardItem>) {
+        items.maxOfOrNull { it.timestamp }?.let { barAnnouncedAt = maxOf(barAnnouncedAt, it) }
+    }
+
     private val _room = MutableStateFlow(ClipboardRoom())
     /** Stored size against what this device can hold; full means new copies are not saved. */
     internal val room: StateFlow<ClipboardRoom> = _room.asStateFlow()
@@ -1060,7 +1076,7 @@ class ClipboardManager private constructor(private val context: Context) {
         addPinnedText(text, code)
     }
 
-    /** 新增到「收藏」同时固定。其他自建分组仍然只分组，分类页新增只固定。 */
+    /** 新增到分组只分组；只有分类页「新增固定」才固定（收藏里新建也不自动置顶，用户 12-06）。 */
     fun addPinnedText(text: String, code: String = "", groupId: String? = null) {
         scope.launch { savePinnedText(text, code, groupId) }
     }
@@ -1116,12 +1132,13 @@ class ClipboardManager private constructor(private val context: Context) {
         } else null
     }
 
-    fun getRecentItems(seconds: Int = 30, includeCopied: Boolean = true): List<ClipboardItem> {
+    fun getRecentItems(seconds: Int = 30, includeCopied: Boolean = true, since: Long = 0L): List<ClipboardItem> {
         val now = System.currentTimeMillis()
         val cutoff = now - seconds * 1000L
         // 候选栏只展示未消费的最近剪贴板项（用户点选上屏后标记 consumed 不再显示）
+        // 上游 1.16.11 把验证码建议窗口做成可配置（codeSuggestionWindowMs）；本分支的 since 参数保留。
         val sms = _verificationCode.value?.takeIf { smsCodeSuggested(it.timestamp, now, codeSuggestionWindowMs) }
-        return recentBarItems(sms, _clipboardItems.value, cutoff, includeCopied)
+        return recentBarItems(sms, _clipboardItems.value, cutoff, includeCopied, since)
     }
 
     /**

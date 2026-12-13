@@ -137,8 +137,18 @@ internal fun KeyboardBackdropHost(
     // Resize and expanded handwriting deliberately keep the requested height (no fixed card).
     val coverTop = fixedCard?.let { backdropCoverTop(it.value?.top, highestSurfaceTop(surfaceTops.values)) }
     val frame = keyboardBackdropFrame(origin, size, with(density) { backdropHeight.roundToPx() }, coverTop)
+    // 预渲染：窗口长高的那一帧，测量尺寸还是旧的键盘高度，底图会按旧尺寸画一张、再由
+    // ResizingBackdropImage 补底色，露出的那一条就是键盘底色而不是毛玻璃（打开剪贴板时看见的
+    // 「先闪一下」）。这里按「要求高度」和「已测高度」里较大的那个先画好图，窗口一长高就有图可用。
+    val renderSize = remember(frame.size, backdropHeight, background) {
+        val requested = with(density) { backdropHeight.roundToPx() }
+        // 图片主题不预渲染：按更大的尺寸画好再压进当前尺寸，会看见图案被压扁一帧；
+        // 玻璃和渐变只是一片颜色/模糊，缩放看不出来，换的是一帧「底色条」消失。
+        if (background?.type == "image" || requested <= frame.size.height) frame.size
+        else IntSize(frame.size.width, requested)
+    }
     val pixels = if (enabled) {
-        rememberFrostedBackgroundImage(background, isDark, fallback, backdropGlass, frame.size, clipboardInMotion)
+        rememberFrostedBackgroundImage(background, isDark, fallback, backdropGlass, renderSize, clipboardInMotion)
     } else null
     // 拉剪贴板时整图按当前高度摆放（见 ResizingBackdropImage）：所有取共用背景的地方都按 frame 画，换 frame 即可。
     val layer = pixels?.layer(frame.size)

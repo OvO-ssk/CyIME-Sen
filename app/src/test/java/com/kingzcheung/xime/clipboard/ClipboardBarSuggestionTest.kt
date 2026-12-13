@@ -22,6 +22,14 @@ class ClipboardBarSuggestionTest {
         assertEquals(emptyList<String>(), recentBarItems(null, copied, cutoff = 500, includeCopied = false).map { it.text })
     }
 
+    /** 用户 12-07：露过面的那条只提示一次，下次弹键盘不再冒出来；验证码照旧。 */
+    @Test fun copiesAlreadyShownAreNotOfferedAgain() {
+        assertEquals(listOf("123456"),
+            recentBarItems(sms, copied, cutoff = 500, includeCopied = true, since = 2_000).map { it.text })
+        assertEquals(listOf("123456", "刚复制的"),
+            recentBarItems(sms, copied, cutoff = 500, includeCopied = true, since = 1_999).map { it.text })
+    }
+
     @Test fun newlySavedRecordsCannotOfferTheirTextLinksOrNumbers() {
         val ordinary = ClipboardItem(text = "工作群发来的链接 https://example.com/ok", timestamp = 1_500)
         val masked = ClipboardItem(text = "普通敏感记录", timestamp = 1_400, sensitive = true)

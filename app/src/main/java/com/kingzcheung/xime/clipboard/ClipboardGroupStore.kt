@@ -32,7 +32,9 @@ class ClipboardGroupStore private constructor(context: Context) {
             ClipboardGroupCodec.decodeMembers(prefs.getStringSet(KEY_MEMBERS, null), groups),
             ClipboardGroupCodec.decodeHidden(prefs.getStringSet(KEY_HIDDEN, null)),
             prefs.getString(KEY_TAB_ORDER, null)?.lines().orEmpty(),
-            ClipboardGroupCodec.decodeRecordOrder(prefs.getString(KEY_RECORD_ORDER, null), groups))
+            ClipboardGroupCodec.decodeRecordOrder(prefs.getString(KEY_RECORD_ORDER, null), groups),
+            ClipboardGroupCodec.decodeHomeHidden(prefs.getStringSet(KEY_HOME_HIDDEN, null)),
+            prefs.getStringSet(KEY_HIDDEN_GROUPS, null).orEmpty().filter { id -> groups.any { it.id == id } }.toSet())
     }
 
     /** [logLeft]: false when keys only follow records to new ids (nothing left a group). */
@@ -49,6 +51,8 @@ class ClipboardGroupStore private constructor(context: Context) {
             if (logLeft && left.isNotEmpty()) editor.putStringSet(KEY_LEFT, leftKeys() + left)
         }
         if (next.hidden != previous.hidden) editor.putStringSet(KEY_HIDDEN, next.hidden.mapTo(mutableSetOf()) { it.name })
+        if (next.hiddenGroups != previous.hiddenGroups) editor.putStringSet(KEY_HIDDEN_GROUPS, next.hiddenGroups)
+        if (next.homeHidden != previous.homeHidden) editor.putStringSet(KEY_HOME_HIDDEN, next.homeHidden)
         if (next.tabOrder != previous.tabOrder) editor.putString(KEY_TAB_ORDER, next.tabOrder.joinToString("\n"))
         if (next.recordOrder != previous.recordOrder) editor.putString(KEY_RECORD_ORDER, ClipboardGroupCodec.encodeRecordOrder(next.recordOrder))
         editor.apply()
@@ -92,7 +96,20 @@ class ClipboardGroupStore private constructor(context: Context) {
         if (keys.isNotEmpty()) update { it.assigned(keys, groupId) }
     }
 
-    /** 只对「新增到收藏」执行固定，不改变手动分组、改名或导入的记录。 */
+    /**
+     * 收藏是内置分组（用户 12-06）：没有就建一个，旧版叫「常用语」的就地改名。
+     * 右滑收藏、功能条2 的「收藏」都靠它，返回分组 id。
+     */
+    @Synchronized fun ensureFavorite(): String? {
+        _state.value.groups.firstOrNull { it.name == CLIPBOARD_FAVORITE_GROUP }?.let { return it.id }
+        _state.value.groups.firstOrNull { it.name == CLIPBOARD_LEGACY_PHRASES_GROUP }?.let { legacy ->
+            if (rename(legacy.id, CLIPBOARD_FAVORITE_GROUP) == null)
+                return _state.value.groups.firstOrNull { it.name == CLIPBOARD_FAVORITE_GROUP }?.id
+        }
+        return idForName(CLIPBOARD_FAVORITE_GROUP)
+    }
+
+    /** 只把新记录放进分组；收藏里新建的也**不再顺手固定**（用户 12-06：不要自动锁定置顶）。 */
     internal suspend fun addText(dao: ClipboardDao, groupId: String, text: String, code: String, now: Long, searchKey: String) {
         val group = state.value.groups.firstOrNull { it.id == groupId }
         if (group == null) {
@@ -100,8 +117,14 @@ class ClipboardGroupStore private constructor(context: Context) {
             dao.addPinned(text, code, now, searchKey)
             return
         }
-        val id = dao.addToGroup(text, code, now, searchKey, pin = group.name == "收藏")
-        assign(listOf("text:$id"), group.id)
+        val favorite = group.name == CLIPBOARD_FAVORITE_GROUP
+        // 分组本身就让记录免于清空、过期和容量淘汰（DAO 里 grouped = 1 的记录都不在其中），
+        // 所以不用再固定一次；置顶只是用户自己按出来的（用户 12-06）。
+        val id = dao.addToGroup(text, code, now, searchKey, pin = false)
+        val key = "text:$id"
+        assign(listOf(key), group.id)
+        // 在收藏里直接新建的文字只在收藏里出现，不进剪贴板首页（用户 12-06）。
+        if (favorite) hideFromHome(listOf(key))
     }
 
     /**
@@ -134,6 +157,17 @@ class ClipboardGroupStore private constructor(context: Context) {
     }
 
     fun setHidden(filter: ClipboardFilter, hide: Boolean) = update { it.withHidden(filter, hide) }
+
+    fun setGroupHidden(groupId: String, hide: Boolean) = update { it.withHiddenGroup(groupId, hide) }
+
+    /** 主页删除收藏记录：记录留在收藏里，只是不再出现在主页。 */
+    fun hideFromHome(keys: Collection<String>) {
+        if (keys.isNotEmpty()) update { it.hiddenFromHome(keys) }
+    }
+
+    fun showOnHome(keys: Collection<String>) {
+        if (keys.isNotEmpty()) update { it.shownOnHome(keys) }
+    }
 
     fun setTabOrder(keys: List<String>) = update { it.reordered(keys) }
 
@@ -169,9 +203,9 @@ class ClipboardGroupStore private constructor(context: Context) {
         return entry?.takeIf { System.currentTimeMillis() - it.second < KEYBOARD_ENTRY_MS }?.first
     }
 
-    /** 工具栏「常用语」：这次打开剪贴板落在排在最前的分组上；没有分组时照常是「全部」。 */
-    fun openFirstGroup() {
-        clipboardTabs(state.value).firstOrNull { it is ClipboardTab.Group }?.let { setReturnTab(it.key) }
+    /** 工具栏「收藏」：这次打开剪贴板直接落在收藏分组上（用户 12-06）；收藏是内置的，没有就建一个。 */
+    fun openFavorite() {
+        ensureFavorite()?.let { setReturnTab("group:$it") }
     }
 
     fun setReturnTab(key: String) {
@@ -188,6 +222,8 @@ class ClipboardGroupStore private constructor(context: Context) {
         private const val KEY_GROUPS = "groups"
         private const val KEY_MEMBERS = "group_members"
         private const val KEY_HIDDEN = "hidden_categories"
+        private const val KEY_HIDDEN_GROUPS = "hidden_groups"
+        private const val KEY_HOME_HIDDEN = "favorite_home_hidden"
         private const val KEY_TAB_ORDER = "tab_order"
         private const val KEY_RECORD_ORDER = "group_record_order"
         /** Record keys that left a group and are not handled yet; see [leftKeys]. */

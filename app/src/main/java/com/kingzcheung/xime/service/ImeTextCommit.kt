@@ -168,6 +168,19 @@ internal class ImeTextCommit(private val service: XimeInputMethodService) {
     }
 
     /**
+     * 分词页边选边上屏（用户 12-06）：只写组合区，带下划线，还没落字；
+     * 再选别的词整段替换（[setComposingText] 从组合区起点改），清空选择就整段撤掉。
+     */
+    internal fun composeClipboardParts(text: String) {
+        service.currentInputConnection?.let { runCatching { it.setComposingText(text, 1) } }
+    }
+
+    /** 离开分词页：选好的文字落成正文，下划线消失；没有组合区时什么都不做。 */
+    internal fun finishClipboardParts() {
+        service.currentInputConnection?.let { runCatching { it.finishComposingText() } }
+    }
+
+    /**
      * 键盘滑动数字/符号和选字直接上屏，必须与普通按键走同一队列。
      * 直接借用粘贴会只替换宿主 composing 区，却留下 Rime 编码；下一键会把旧字母再写回来。
      * 先结束当前候选，再提交字面内容；手势预览不走此入口。
