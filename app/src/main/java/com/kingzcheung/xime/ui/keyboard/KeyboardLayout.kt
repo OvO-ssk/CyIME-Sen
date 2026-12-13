@@ -1207,11 +1207,16 @@ fun KeyboardLayout(
                     // 让出来的宽度给回车（回车从 1.7 加半格到 2.3）；空格照旧 3.9，不再把让出来的份吃掉。
                     // 注音（尤其对齐排列）还有 ㄦ、删除键要放，保持原来那一套。
                     val sixKeyBottom = !zhuyin
-                    /** 数字、🌐、（，。）三个半格一样宽：都是数字键的一半。 */
-                    val halfCellWeight = bottom.mode / 2
-                    val enterBottomWeight = if (sixKeyBottom) bottom.enter + halfCellWeight
+                    /**
+                     * 12-13 他：六键底排和九键共用 NineGridFrame 那一套（总份 5.0）——
+                     * 符号 / 数字 / 🌐 均分，空格一格半，（，。）比半格宽一点，回车缩回一点。
+                     * 两边的键位、键宽才完全一致（26 键以前总份 9.2，空格占 42%，看着太长）。
+                     */
+                    val leadKeyWeight = NineGridFrame.BOTTOM_LEAD
+                    val halfCellWeight = if (sixKeyBottom) NineGridFrame.BOTTOM_COMMA else bottom.mode / 2
+                    val enterBottomWeight = if (sixKeyBottom) NineGridFrame.BOTTOM_ENTER
                         else bottom.enter + bottom.language / 2
-                    val bottomSpaceWeight = if (sixKeyBottom) bottom.space
+                    val bottomSpaceWeight = if (sixKeyBottom) NineGridFrame.BOTTOM_SPACE
                         else bottom.space + bottom.punctuation * (1 - punctuationCount) -
                             if (zhuyinAligned) zhuyinBottomKeyWeight * 2 else 0f
                     // 键面写什么就上屏什么：只有与当前宽度一致的全角标点走普通按键；
@@ -1385,25 +1390,18 @@ fun KeyboardLayout(
                     }
 
                     // 第四行（控制行）
-                    // 12-13 他：这一排六个键（符号、数字、🌐、空格、（，。）、回车）挨紧一点——现在键看着太小。
-                    // 声明值取当前单侧缝（非默认值解析时按一半算单侧），正好把左右缝减半；上下缝照旧。
-                    val keyMetrics = LocalKeyboardKeyVisualMetrics.current
-                    val tightBottomGap = PaddingValues(
-                        horizontal = (keyMetrics.insetX ?: KeyVisualPolicy.DeclaredDefaultGap).dp,
-                        vertical = KeyVisualPolicy.DeclaredDefaultGap.dp,
-                    )
+                    // 12-13 他：26 键底排要和九键完全一致——键宽用同一套比例（总份 5.0），
+                    // 键缝和两端内缩也走同一套默认值（这一排以前单独把缝收窄一半，两套位置就对不齐了）。
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f)
-                            // 键缝减半后两端的内缩也少了一半，补回这一半：底排外缘和上面几排对齐。
-                            .padding(horizontal = (keyMetrics.insetX ?: KeyVisualPolicy.DeclaredDefaultGap).dp / 2f),
+                            .weight(1f),
                     ) {
-                    CompositionLocalProvider(LocalKeyVisualPadding provides tightBottomGap) {
                         if (isVoiceMode && !isVoiceSticky) {
                             DummyKeyButton(
                                 backgroundColor = specialKeyBackgroundColor.copy(alpha = 0.5f),
-                                modifier = Modifier.weight(bottom.mode * 2)
+                                // 六键底排：左边三个键（符号 / 数字 / 🌐）均分后一起占位。
+                                modifier = Modifier.weight(if (sixKeyBottom) leadKeyWeight * 3 else bottom.mode * 2)
                             )
                             if (commaOnLeft && !sixKeyBottom) DummyKeyButton(
                                 backgroundColor = specialKeyBackgroundColor.copy(alpha = 0.5f),
@@ -1412,12 +1410,14 @@ fun KeyboardLayout(
                         } else {
                             for (slot in com.kingzcheung.xime.keyboard.modeSlotOrder(numberRowPrefs.swapModeKeys)) {
                                 // 12-13 他：「数字键的大小一分为二，🌐 键移到此处」——数字键（slot 2）只占半格，
-                                // 右边那一半画地球键；符号键（slot 1）照旧整格。两格加起来还是原来的 bottom.mode * 2。
+                                // 右边那一半画地球键。六键底排时三个键（符号 / 数字 / 🌐）改成均分同宽。
                                 KeyboardModeKey(
                                     slot = slot, onKeyPress = onKeyPress,
                                     backgroundColor = specialKeyBackgroundColor,
                                     textColor = specialKeyTextColor,
-                                    modifier = Modifier.weight(if (slot == 2) bottom.mode / 2 else bottom.mode),
+                                    modifier = Modifier.weight(
+                                        if (sixKeyBottom) leadKeyWeight
+                                        else if (slot == 2) bottom.mode / 2 else bottom.mode),
                                     onKeyPressDown = onKeyPressDown,
                                     shadowEnabled = shadowEnabled, shadowElevation = shadowElevation,
                                     shadowShapeRadius = shadowShapeRadius,
@@ -1426,7 +1426,7 @@ fun KeyboardLayout(
                                         onGestureAction(GestureAction.COMMAND, com.kingzcheung.xime.keyboard.CtrlShortcuts.command(letter))
                                     },
                                 )
-                                if (slot == 2) LanguageKeyCell(bottom.mode / 2)
+                                if (slot == 2) LanguageKeyCell(if (sixKeyBottom) leadKeyWeight else bottom.mode / 2)
                             }
 
                             // 12-13 他：六个键的底排里，空格左边不再画标点键（宽度留给空格和回车）。
@@ -1548,8 +1548,17 @@ fun KeyboardLayout(
                         }
 
                         // 分体时空格在中线处分成左右两块，两块都是完整的空格键。
-                        val spaceParts = if (splitKeyboard) SplitKeyboardGeometry.spaceSplit(bottom, bottomSpaceWeight,
-                            bottom.mode * 2f + if (commaOnLeft && !sixKeyBottom) bottom.punctuation else 0f).toList()
+                        val spaceParts = if (splitKeyboard) SplitKeyboardGeometry.spaceSplit(
+                            bottom,
+                            bottomSpaceWeight,
+                            // 六键底排：空格左边是三个均分的键（符号 / 数字 / 🌐）。
+                            if (sixKeyBottom) leadKeyWeight * 3
+                            else bottom.mode * 2f + if (commaOnLeft) bottom.punctuation else 0f,
+                            total = if (sixKeyBottom)
+                                leadKeyWeight * 3 + NineGridFrame.BOTTOM_SPACE +
+                                    NineGridFrame.BOTTOM_COMMA + NineGridFrame.BOTTOM_ENTER
+                            else bottom.total,
+                        ).toList()
                             else listOf(bottomSpaceWeight)
                         spaceParts.forEachIndexed { part, spaceWeight ->
                             if (part > 0) SplitGapSpacer(3, splitGapDp)
@@ -1703,7 +1712,6 @@ fun KeyboardLayout(
                                 onLongClick = enterLongPressNewline(enterKeyText) { if (!shiftSlideTargets.ctrlEnter()) shiftEnter() },
                             )
                         }
-                    }
                     }
                 }
 

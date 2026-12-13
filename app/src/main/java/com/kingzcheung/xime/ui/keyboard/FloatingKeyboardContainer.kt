@@ -128,6 +128,8 @@ internal const val FLOATING_IDLE_DIM_MS = 3_000L
 /** 悬浮卡片顶上的拖动条：横条所在的抓取区长宽（12-13 他：拖动条改到键盘最上方）。 */
 internal const val FLOATING_TOP_DRAG_WIDTH_DP = 168f
 internal const val FLOATING_TOP_DRAG_HEIGHT_DP = 18f
+/** 顶部拖动条再往上提的距离（12-13 他：还要更靠上一点）。18dp 的抓取区里居中，再上移这么多。 */
+internal const val FLOATING_TOP_DRAG_NUDGE_DP = 5f
 
 /** 键盘卡片顶部两角的圆角，由裁切卡片的容器提供；候选栏的描边按它画，才不会被卡片圆角切掉。 */
 internal val LocalKeyboardCardTopCorner = compositionLocalOf { FloatingKeyboardCardCorner }
@@ -719,6 +721,7 @@ internal fun FloatingKeyboardContainer(
                 // 顶部这条只占中间一小块宽：候选栏、拼音条的事照旧点得到，只有横条那一小段是拖动区。
                 Box(Modifier.align(Alignment.TopCenter).width(FLOATING_TOP_DRAG_WIDTH_DP.dp)
                     .height(FLOATING_TOP_DRAG_HEIGHT_DP.dp)
+                    .offset(y = (-FLOATING_TOP_DRAG_NUDGE_DP).dp)
                     .testTag("floating-footer"), contentAlignment = Alignment.Center) {
                     if (!hideDragBar) FloatingFooterIndicator(geometryLocked, dragIndicatorColor, FLOATING_TOP_DRAG_HEIGHT_DP, lockNudge)
                 }
@@ -731,7 +734,9 @@ internal fun FloatingKeyboardContainer(
                 }
             }
             if (!hideDragBar && previewRect == null) DragBar(
-                modifier = if (isFloatingMode) Modifier.align(Alignment.TopCenter).height(FLOATING_TOP_DRAG_HEIGHT_DP.dp)
+                modifier = if (isFloatingMode) Modifier.align(Alignment.TopCenter)
+                    .height(FLOATING_TOP_DRAG_HEIGHT_DP.dp)
+                    .offset(y = (-FLOATING_TOP_DRAG_NUDGE_DP).dp)
                     else Modifier.align(Alignment.BottomCenter).height(dragAreaHeight),
                 narrowWidth = if (isFloatingMode) FLOATING_TOP_DRAG_WIDTH_DP.dp else null,
                 geometryLocked = geometryLocked,

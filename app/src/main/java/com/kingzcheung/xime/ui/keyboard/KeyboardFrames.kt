@@ -15,11 +15,19 @@ internal object NineGridFrame {
     const val BOTTOM_MODE = 0.8f
     const val BOTTOM_SPACE = 1.8f
     const val BOTTOM_LANGUAGE = 0.8f
+
+    /**
+     * 12-13 他：26 键和九键的六键底排共用这一套比例（总份 5.0），两边的键位才对得齐。
+     * 空格左边三个键（符号 / 数字 / 🌐）均分；回车缩回一点，把宽度让给（，。）。
+     * 5.0 = 0.54×3 + 1.8 + 0.62 + 0.96。26 键底排也用这五个数（weight 是行内相对值，总份一样位置就一样）。
+     */
+    const val BOTTOM_LEAD = 0.54f
+    const val BOTTOM_COMMA = 0.62f
     /**
      * 九键底排的回车（12-13 他）：原来在右栏里只能用 ACTION 的 0.8，和清空/重输一样宽；
-     * 现在站到底排，吃掉 🌐 让出来的半格 = 0.8 + 0.4。底排总份数仍是 5.0。
+     * 现在站到底排。底排总份数仍是 5.0。
      */
-    const val BOTTOM_ENTER = 1.2f
+    const val BOTTOM_ENTER = 0.96f
     /** 左栏符号面板一屏放几格，多出的上下滑。 */
     const val SIDE_VISIBLE_SLOTS = 4
 }

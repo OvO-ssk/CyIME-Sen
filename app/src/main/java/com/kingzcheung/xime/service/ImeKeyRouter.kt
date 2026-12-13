@@ -2162,6 +2162,27 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                     clearInputStateForKeys()
                     needsUIUpdate = true
                 }
+                "clear_forward" -> {
+                    // delete 键上滑（12-13 他）：一次删掉光标右边的所有字，下滑「撤回」再放回。
+                    // 有没上屏的编码/候选时右边没有正文可删，先把编码清掉（等于一直点删除键）。
+                    if (hasInputState(candState)) {
+                        clearInputStateForKeys()
+                        needsUIUpdate = true
+                    } else {
+                        val undo = service.clearTextAfterCaret()
+                        service.lastSwipeDelete = undo
+                        if (undo != null) {
+                            service.predictionManager.invalidatePendingPredictions()
+                            service.candidateState.value = candState.copy(
+                                associationCandidates = emptyList(),
+                                deletionRecovery = emptyList(),
+                                pendingEnglishText = "",
+                                glidedWord = "",
+                            )
+                        }
+                        needsUIUpdate = true
+                    }
+                }
                 "clear_all" -> {
                     // 上滑清空 = 多次退格快捷方式（对标主流输入法）：输入态只清输入态，空闲态清空全部已上屏。
                     // 引擎繁忙时不把未知状态当成空闲，更不能清正文。

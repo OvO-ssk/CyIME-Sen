@@ -847,7 +847,8 @@ private fun T9KeyboardContent(
                         else com.kingzcheung.xime.keyboard.modeSlotOrder(LocalKeyboardInputPreferences.current.swapModeKeys)[0],
                     onKeyPress = onKeyPress,
                     backgroundColor = specialKeyBackgroundColor, textColor = specialKeyTextColor,
-                    modifier = Modifier.weight(NineGridFrame.SIDE),
+                    // 12-13 他：底排空格左边三个键（符号 / 数字 / 🌐）均分，和 26 键同一套比例。
+                    modifier = Modifier.weight(NineGridFrame.BOTTOM_LEAD),
                     onKeyPressDown = onKeyPressDown,
                     shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
                     ctrlTargets = ctrlTargets, onCtrlShortcut = onCtrlShortcut,
@@ -858,8 +859,8 @@ private fun T9KeyboardContent(
                     slot = com.kingzcheung.xime.keyboard.modeSlotOrder(LocalKeyboardInputPreferences.current.swapModeKeys)[1],
                     onKeyPress = onKeyPress,
                     backgroundColor = specialKeyBackgroundColor, textColor = specialKeyTextColor,
-                    // 12-13 他：「数字键的大小一分为二，🌐 键移到此处」——数字键只占半格，右半边画地球键。
-                    modifier = Modifier.weight(NineGridFrame.BOTTOM_MODE / 2), onKeyPressDown = onKeyPressDown,
+                    // 12-13 他：「数字键的大小一分为二，🌐 键移到此处」——数字键只占均分后的一格，右邻是地球键。
+                    modifier = Modifier.weight(NineGridFrame.BOTTOM_LEAD), onKeyPressDown = onKeyPressDown,
                     shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
                     ctrlTargets = ctrlTargets, onCtrlShortcut = onCtrlShortcut,
                 )
@@ -868,7 +869,7 @@ private fun T9KeyboardContent(
                     icon = rememberVectorPainter(Icons.Default.Language),
                     onClick = { onKeyPress("ime_switch") },
                     backgroundColor = specialKeyBackgroundColor, iconColor = specialKeyTextColor,
-                    modifier = Modifier.weight(NineGridFrame.BOTTOM_MODE / 2),
+                    modifier = Modifier.weight(NineGridFrame.BOTTOM_LEAD),
                     onPress = { onKeyPressDown?.invoke("ime_switch") },
                     shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
                 )
@@ -893,7 +894,7 @@ private fun T9KeyboardContent(
                     backgroundColor = keyBackgroundColor, textColor = keyTextColor,
                     // 12-13 他：空格回到原来的一格半；🌐 让出来的半格给回车（之前塞进空格，于是空格变宽、回车没变）。
                     modifier = Modifier.weight(NineGridFrame.BOTTOM_SPACE +
-                        if (foldHalf) NineGridFrame.BOTTOM_MODE / 2 else 0f),
+                        if (foldHalf) NineGridFrame.BOTTOM_LEAD else 0f),
                     shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
                 )
                 // （，。）键（12-13 他）：原来地球键那一格，半宽；点击逗号、上滑句号。
@@ -910,7 +911,8 @@ private fun T9KeyboardContent(
                     onClick = { commitDirect(commaCell.primary) },
                     backgroundColor = keyBackgroundColor,
                     textColor = keyTextColor,
-                    modifier = Modifier.weight(NineGridFrame.BOTTOM_MODE / 2).testTag("t9-comma-period-key"),
+                    // 12-13 他：（，。）比半格再加大一点，宽度从回车让出来。
+                    modifier = Modifier.weight(NineGridFrame.BOTTOM_COMMA).testTag("t9-comma-period-key"),
                     swipeText = commaTail.primary,
                     onSwipe = { commitDirect(commaTail.primary) },
                     onSwipeStateChange = { state, bounds -> onSwipeStateChange?.invoke(state, bounds) },
@@ -1074,6 +1076,8 @@ private fun T9ActionColumn(
             },
             // 箭头只占图标框中间一小块，按退格等功能图标的视觉高度放大（用户 10-24：太小看不清）。
             iconSizeDp = T9NextCandidateIconDp,
+            // 12-13 他：这个删除键删的是光标右边的字，退格图标水平翻转过来朝右，一眼看出方向。
+            mirrorIcon = deleteOnly,
             onClick = {
                 if (glossHoldUsed) glossHoldUsed = false
                 else if (nextCandidate) {
@@ -1099,8 +1103,14 @@ private fun T9ActionColumn(
             }) else null,
             onPress = { onKeyPressDown?.invoke("0") },
             onSwipeStateChange = onSwipeStateChange,
-            // 删除键态：0 键自己的滑动（光标左右移、上滑符号等）一律不接。
-            swipes = if (deleteOnly) T9KeySwipes() else zeroSwipes(),
+            // 删除键态：0 键自己的滑动（光标左右移、上滑符号等）一律不接，换成退格键那一套上下滑
+            // （12-13 他）：上滑清空光标右侧，下滑撤回刚才删掉的字。
+            swipes = if (deleteOnly) T9KeySwipes(
+                onSwipeUp = { onKeyPress("clear_forward") },
+                onSwipeDown = { onKeyPress("undo_clear") },
+                swipeUpText = "清空右侧",
+                swipeDownText = "撤回",
+            ) else zeroSwipes(),
             shadowEnabled = shadowEnabled, shadowElevation = shadowElevation,
             shadowShapeRadius = shadowShapeRadius,
         )
@@ -1418,6 +1428,8 @@ internal fun NineKeyButton(
     swipes: T9KeySwipes = T9KeySwipes(),
     icon: androidx.compose.ui.graphics.painter.Painter? = null,
     iconSizeDp: Float = KeyboardKeyMetrics.FunctionIconSize.value,
+    /** 图标水平翻转（12-13 他：0 键当 delete 用时退格图标朝右）。 */
+    mirrorIcon: Boolean = false,
     onSwipeLeft: (() -> Unit)? = null,
     onSwipeRight: (() -> Unit)? = null,
     /** 九键拂动模式下与 2~9 一致：长按弹出本键数字，松手输入。 */
@@ -1438,6 +1450,7 @@ internal fun NineKeyButton(
         longPressTimeoutMillis = digitLongPress?.let { LocalKeyboardInputPreferences.current.scaledLongPressMs(T9_DIGIT_LONG_PRESS_MS) },
         icon = icon,
         iconSizeDp = iconSizeDp,
+        mirrorIcon = mirrorIcon,
         onSwipeLeft = onSwipeLeft,
         swipeLeftText = if (onSwipeLeft != null) "上一项" else null,
         // 有箭头图标时左滑预览也是箭头（左箭头 = 上一项），不出汉字（用户 10-25）。
