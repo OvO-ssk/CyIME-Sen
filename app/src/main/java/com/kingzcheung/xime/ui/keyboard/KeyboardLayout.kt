@@ -1395,7 +1395,9 @@ fun KeyboardLayout(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f),
+                            .weight(1f)
+                            // 键缝减半后两端的内缩也少了一半，补回这一半：底排外缘和上面几排对齐。
+                            .padding(horizontal = (keyMetrics.insetX ?: KeyVisualPolicy.DeclaredDefaultGap).dp / 2f),
                     ) {
                     CompositionLocalProvider(LocalKeyVisualPadding provides tightBottomGap) {
                         if (isVoiceMode && !isVoiceSticky) {
