@@ -28,6 +28,8 @@ internal object NineGridFrame {
      * 现在站到底排。底排总份数仍是 5.0。
      */
     const val BOTTOM_ENTER = 0.96f
+    /** 底排总份数：5.0 = 0.54×3 + 1.8 + 0.62 + 0.96（同 [BOTTOM_LEAD]/[BOTTOM_SPACE]/[BOTTOM_COMMA]/[BOTTOM_ENTER]）。 */
+    const val TOTAL_UNITS = SIDE + MAIN + ACTION
     /** 左栏符号面板一屏放几格，多出的上下滑。 */
     const val SIDE_VISIBLE_SLOTS = 4
 }

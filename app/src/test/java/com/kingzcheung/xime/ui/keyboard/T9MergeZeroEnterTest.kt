@@ -96,9 +96,11 @@ class T9MergeZeroEnterTest {
         assertFalse("开了没有 0 键", exists("t9-zero-key"))
         val enter = bounds("t9-enter-key")
         val delete = bounds("t9-delete-key")
-        val rail = bounds("t9-right-rail")
+        // 12-13 他：回车往上拐一格吃掉原来 0 键那格（不再是留一块空白），和底排的（，。）同一底边。
+        val comma = bounds("t9-comma-period-key")
         assertTrue("回车约两个删除键高：${enter.height} vs ${delete.height}", abs(enter.height - delete.height * 2) < 4f)
-        assertTrue("回车到底", abs(enter.bottom - rail.bottom) < 2f)
+        assertTrue("回车到底", abs(enter.bottom - comma.bottom) < 4f)
+        assertTrue("回车顶到原来 0 键那格的上边", abs(enter.top - (comma.top - delete.height)) < 6f)
     }
 
     @Test fun mergedEnterTapIsEnterAndPullTypesZero() {
@@ -187,10 +189,12 @@ class T9MergeZeroEnterTest {
         assertEquals(emptyList<String>(), keys)
     }
 
-    @Test fun settingsSubtitleSaysWhatIsLostAndWhereZeroIs() {
+    @Test fun settingsSubtitleSaysWhereZeroIs() {
         val normal = t9MergeZeroSubtitle(cornerSymbolInput = true, reverseSymbolSwipe = false)
-        assertTrue(normal.contains("没有「下一项」键"))
+        // 12-13 他：0 键改成 delete 后，「没有「下一项」键，」这半句不写了。
+        assertFalse(normal.contains("下一项"))
         assertTrue(normal.contains("0 改在回车上下滑输入"))
+        assertFalse(t9MergeZeroSubtitle(true, true).contains("下一项"))
         assertTrue(t9MergeZeroSubtitle(true, true).contains("0 改在回车上上滑输入"))
         assertTrue(t9MergeZeroSubtitle(false, false).contains("0 到数字键盘里打"))
     }
