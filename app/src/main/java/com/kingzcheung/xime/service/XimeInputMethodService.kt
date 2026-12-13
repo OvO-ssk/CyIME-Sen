@@ -404,12 +404,15 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
      * 面板自己是按实际高度画的（[com.kingzcheung.xime.ui.keyboard.keyboardPanelBackground]），足够了；
      * 展开途中的黑帧由「窗口一次到终点 + 动画在已长好的窗口里走」解决，不靠窗口铺色（见 clipboard 展开那段）。
      *
-     * 分词面板仍铺：它自己用 [com.kingzcheung.xime.ui.keyboard.solidPanelBackground] 画实心底、几乎占满整块键盘区。
+     * 拆分出来的分词页（[KeyboardPage.Overlay] 里的 [OverlayRoute.SplitWords]）同样不铺：12-06 起它和剪贴板
+     * 共用 47%/80% 的面板高度（[com.kingzcheung.xime.ui.keyboard.clipboardOpensRaised]），从候选栏胶囊的「✂」
+     * 或剪贴板里点分词进去时都只占下半屏。这里原来按「分词页几乎占满整块键盘区」放行，于是深色主题下点分词
+     * 整屏就被窗口底色涂黑（用户 12-14 截图：上半屏纯黑、只剩底部词块）。
      */
-    private fun panelPaintsSolid(themeId: String, clipboardBoard: Boolean): Boolean {
+    private fun panelPaintsSolid(themeId: String, raisedPanel: Boolean): Boolean {
         val bgType = com.kingzcheung.xime.ui.theme.KeyboardThemes.getRenderingScheme(themeId).keyboardBackground?.type
         if (bgType == "gradient" || bgType == "image") return false
-        if (clipboardBoard) return false
+        if (raisedPanel) return false
         return true
     }
 
@@ -2680,7 +2683,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 // 系统先把窗口长高、Compose 下一帧才画满，中间那一两帧空出来的上半截会露出宿主应用
                 // （深色主题下就是闪一下黑）。只在面板开着、且面板自己是不透明的时候铺；关掉立刻还原透明，
                 // 玻璃下的剪贴板面板半透明，不能铺（否则整片黑/白，用户 12-11），窄键盘两侧照旧不挡应用。
-                val clipboardBoardPanel = (page as? KeyboardPage.Overlay)?.route is OverlayRoute.Clipboard
+                // 剪贴板与分词页共用 47%/80% 的面板高度，两者都必须豁免（否则整屏被窗口底色涂黑，用户 12-11 / 12-14）。
+                val clipboardBoardPanel = (page as? KeyboardPage.Overlay)?.route.let {
+                    it is OverlayRoute.Clipboard || it is OverlayRoute.SplitWords
+                }
                 val coverWindow = clipboardPanelOpen && panelPaintsSolid(state.themeId, clipboardBoardPanel)
                 androidx.compose.runtime.SideEffect {
                     if (coverWindow != clipboardPanelCoversWindow) {

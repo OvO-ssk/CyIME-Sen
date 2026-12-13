@@ -642,7 +642,9 @@ fun CandidateBar(
             .fillMaxWidth()
             .then(if (state is CandidateBarState.ClipboardDisplay) Modifier.heightIn(min = 44.dp)
                 else Modifier.height(44.dp))
-            .padding(horizontal = horizontalPadding)
+            // 剪贴板预览那一行不要栏内这 8dp（用户 12-14）：胶囊要和两端按键同一个左边距，
+            // 这 8dp 留着胶囊就比键区窄一圈；正文自己的 14dp 起始留白在胶囊内部，不受影响。
+            .padding(horizontal = if (state is CandidateBarState.ClipboardDisplay) 0.dp else horizontalPadding)
             // 玻璃太薄时字和图标垫反色光晕，宿主是黑是白都看得清（用户 10-31 黑色背景截图）。
             .glassTextHalo(textSurface?.halo),
         verticalArrangement = Arrangement.Center,
@@ -710,7 +712,7 @@ fun CandidateBar(
         }
         if (state is CandidateBarState.ClipboardDisplay) {
             ClipboardPreviewBar(state.candidates, protectedVisuals, callbacks, iconButtonContainer, state.image,
-                extractedCount = state.extractedCount, edgeSlot = edgeSlot, edgeCorner = edgeCorner)
+                extractedCount = state.extractedCount)
             return@Column
         }
         // 窄键盘两端锚定在候选箭头的中心，中间工具均分余宽。宽键盘的所有工具仍各占完整一格。
@@ -1309,14 +1311,10 @@ private fun ClipboardPreviewBar(
     candidates: List<String>,
     visuals: CandidateBarVisuals,
     callbacks: CandidateBarCallbacks,
-    // 上游 1.16.11 给候选条加了「单手模式侧栏让位」参数（与 AutofillSuggestionBar 同一套）。
-    // 这一条不带左侧返回按钮，只把整行按侧栏宽度收进来，右侧三个按钮就不会被侧栏压住。
     iconButtonContainer: Color,
     image: com.kingzcheung.xime.clipboard.ClipboardImage? = null,
     /** [candidates] 开头这几项是提取出来的链接、长数字：单独放在前面的短胶囊，后面的长胶囊放原文（用户 11-08）。 */
     extractedCount: Int = 0,
-    edgeSlot: androidx.compose.ui.unit.Dp? = null,
-    edgeCorner: androidx.compose.ui.unit.Dp? = null,
 ) {
     val previews = remember(candidates) { candidates.map { it.replace(Regex("[\\r\\n]+"), " ") } }
     // 有图片时照旧只有图片那一个胶囊。
@@ -1339,7 +1337,13 @@ private fun ClipboardPreviewBar(
         // 液态玻璃：强调色描边换成按键同款细亮边。
         .then(if (liquidEdge) Modifier.liquidGlassEdge(CAPSULE_RADIUS)
             else Modifier.border(1.dp, visuals.accentColor.copy(alpha = 0.45f), CircleShape))
-    Row(Modifier.fillMaxWidth().padding(horizontal = edgeSlot ?: 0.dp), verticalAlignment = Alignment.CenterVertically) {
+    // 12-14 第二次截图：这一行原本按两端的「<」「⌄」格子（[edgeSlot]，手机 44dp）左右各让一次，
+    // 可这一态本来就没有两端按钮，让位纯属浪费。现在改成和键区对齐：胶囊左右两端和第一列「、」
+    // 与最右列「清空/0」的外沿用同一条线（截图上键区离边 11.4dp、栏里原来让到 26.5dp）。
+    // 栏内那 8dp 在剪贴板态已经去掉（见上面的 Column），这里再留 5dp，两边加起来正好压在键区外沿上。
+    // 悬浮小窗/分体也按这个数：卡片本身就窄，不需要再为两端的格子上限额外收进来。
+    val previewSideInset = 5.dp
+    Row(Modifier.fillMaxWidth().padding(horizontal = previewSideInset), verticalAlignment = Alignment.CenterVertically) {
         // 左边那个「<」去掉了（用户 12-07）：返回工具栏改成胶囊最右边的 ✕。
         BoxWithConstraints(Modifier.weight(1f).padding(start = 8.dp, end = 4.dp), contentAlignment = Alignment.Center) {
             val itemGapPx = with(density) { 16.dp.roundToPx() }
