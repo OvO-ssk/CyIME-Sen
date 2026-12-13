@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.kingzcheung.xime.clipboard.CLIPBOARD_LIST_PREVIEW_LINES_KEY
 import com.kingzcheung.xime.clipboard.CLIPBOARD_SHOW_IN_BAR_KEY
 import com.kingzcheung.xime.clipboard.CLIPBOARD_LIST_LAYOUT_KEY
 import com.kingzcheung.xime.clipboard.migrateClipboardDisplayPrefs
@@ -52,12 +53,15 @@ class ClipboardPanelSettingsTest {
         // 12-07 去掉的三个数字档位不再出现。
         listOf("卡片显示行数", "图片高度", "显示几张图片").forEach { rule.onNodeWithText(it).assertDoesNotExist() }
         rule.onNodeWithTag("clipboard-live-preview").assertExists()
-        // 文字固定一条一横排（用户 12-05），这一项换成了「常规 / 紧凑」两种卡片样子（用户 12-10）。
+        // 文字固定一条一横排（用户 12-05），这一项换成了「常规 / 紧凑」两种卡片样子（用户 12-10）；
+        // 上游 1.16.11 的「列表文字预览」仍在，顺带验证它写进偏好。
         rule.onNodeWithTag("clipboard-card-layout:compact").performScrollTo().performClick()
+        rule.onNodeWithTag("clipboard-list-preview-lines:4").performScrollTo().performClick()
         rule.onNodeWithText("上屏后自动关闭剪贴板").performScrollTo().performClick()
         rule.onNodeWithText("候选栏显示刚复制的内容").performScrollTo().performClick()
         rule.waitForIdle()
         assertEquals("compact", prefs.getString(CLIPBOARD_CARD_LAYOUT_KEY, null))
+        assertEquals(4, prefs.getInt(CLIPBOARD_LIST_PREVIEW_LINES_KEY, 1))
         assertFalse(prefs.getBoolean(CLIPBOARD_CLOSE_AFTER_PASTE_KEY, true))
         assertFalse(prefs.getBoolean(CLIPBOARD_SHOW_IN_BAR_KEY, true))
         System.getenv("CYIME_RENDER_OUT")?.takeIf { it.isNotEmpty() }?.let { out ->
@@ -80,6 +84,10 @@ class ClipboardPanelSettingsTest {
         assertEquals(130, prefs.getInt(CLIPBOARD_CARD_TEXT_SIZE_KEY, 100))
         // 选过 8 行的人照旧平铺（行数自己算）。
         prefs.edit().clear().putInt("card_max_lines", 8).commit()
+        assertEquals(false, migrateClipboardDisplayPrefs(prefs))
+        // 明确设过 list_layout = false 时，迁移不能一次返回 true、第二次又返回 false。
+        prefs.edit().clear().putInt("card_max_lines", 1).putBoolean(CLIPBOARD_LIST_LAYOUT_KEY, false).commit()
+        assertEquals(false, migrateClipboardDisplayPrefs(prefs))
         assertEquals(false, migrateClipboardDisplayPrefs(prefs))
         // 没有旧值时就是存着的平铺/列表。
         prefs.edit().clear().putBoolean(CLIPBOARD_LIST_LAYOUT_KEY, true).commit()

@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -174,5 +176,115 @@ class OneHandedSideRailRenderTest {
         )
         rule.onAllNodesWithTag("one-handed-side-rail").assertCountEquals(0)
         rule.runOnIdle { assertEquals(0, reportedCount.intValue) }
+    }
+
+    @Test fun switchingSidesAndExpandingAnimatesSmoothlyAndUpdatesRail() {
+        val palette = resolveKeyboardPalette("pure_black", true)
+        var cardWidth by mutableIntStateOf(335)
+        var offsetX by mutableIntStateOf(38)
+        rule.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalKeyboardPalette provides palette) {
+                    Box(
+                        modifier = Modifier
+                            .width(411.dp)
+                            .height(290.dp)
+                            .background(Color(0xFF141824))
+                            .testTag("render-root"),
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
+                        FloatingKeyboardContainer(
+                            isFloatingMode = false,
+                            scaleFactor = 1f,
+                            offsetX = 0,
+                            offsetY = 0,
+                            contentHeightDp = 290,
+                            backgroundColor = palette.background,
+                            onDrag = { _, _ -> },
+                            onDragEnd = {},
+                            fixedWidthDp = cardWidth,
+                            fixedOffsetX = offsetX,
+                            resolvedWidthDp = cardWidth,
+                            sidesFilled = false,
+                            onOneHandedSwitchSide = { offsetX = -offsetX },
+                            onOneHandedExpand = { cardWidth = 411; offsetX = 0 },
+                            onOneHandedResize = {},
+                        ) {
+                            Box(Modifier.fillMaxSize()) { Text("CyIME") }
+                        }
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("one-handed-switch-side").assertExists().performClick()
+        rule.waitForIdle()
+        assertEquals(-38, offsetX)
+        rule.onNodeWithTag("one-handed-expand").assertExists().performClick()
+        rule.waitForIdle()
+        assertEquals(411, cardWidth)
+        rule.onAllNodesWithTag("one-handed-side-rail").assertCountEquals(0)
+    }
+
+    @Test fun zeroWidthFirstFrameDoesNotCrashAndRecoversCleanlyOnRealWidth() {
+        val palette = resolveKeyboardPalette("pure_black", true)
+        var hostWidth by mutableIntStateOf(0)
+        var hostHeight by mutableIntStateOf(0)
+        var floating by androidx.compose.runtime.mutableStateOf(false)
+        rule.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalKeyboardPalette provides palette) {
+                    Box(
+                        modifier = Modifier
+                            .width(hostWidth.dp)
+                            .height(hostHeight.dp)
+                            .background(Color(0xFF141824))
+                            .testTag("zero-width-root"),
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
+                        FloatingKeyboardContainer(
+                            isFloatingMode = floating,
+                            scaleFactor = 1f,
+                            offsetX = 0,
+                            offsetY = 0,
+                            contentHeightDp = 290,
+                            backgroundColor = palette.background,
+                            onDrag = { _, _ -> },
+                            onDragEnd = {},
+                            fixedWidthDp = 335,
+                            fixedOffsetX = 38,
+                            resolvedWidthDp = 335,
+                            sidesFilled = false,
+                            onOneHandedSwitchSide = {},
+                            onOneHandedExpand = {},
+                            onOneHandedResize = {},
+                        ) {
+                            Box(Modifier.fillMaxSize()) { Text("CyIME") }
+                        }
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+        // 0dp 首帧不得触发 Dp.coerceIn(1.dp, 0.dp) 崩溃，也不应误出单手侧栏
+        rule.onAllNodesWithTag("one-handed-side-rail").assertCountEquals(0)
+
+        // 随后系统窗口完成真实测量（411x290dp），立刻对齐并显示单手侧栏
+        hostWidth = 411
+        hostHeight = 290
+        rule.waitForIdle()
+        rule.onNodeWithTag("one-handed-switch-side").assertExists()
+
+        // 悬浮与固定在 0 尺寸及正常尺寸间反复切换均不崩溃
+        floating = true
+        hostWidth = 0
+        hostHeight = 0
+        rule.waitForIdle()
+        floating = false
+        rule.waitForIdle()
+        hostWidth = 411
+        hostHeight = 290
+        rule.waitForIdle()
+        rule.onNodeWithTag("fixed-keyboard-card").assertExists()
     }
 }
