@@ -693,18 +693,19 @@ private fun QwertyStaggerSettings(
 }
 
 /**
- * 「去掉 0 键，回车加高」的说明：照实写开了以后少了什么、0 去哪打。
+ * 「去掉 0 键，回车加高」的说明：照实写开了以后 0 去哪打。
  * 回车上打 0 和 1～9 的数字角标同一个方向（跟「反转上下滑方向」），关了「上下滑输入符号」就不接。
+ * 12-13 他：前面「没有「下一项」键，」那半句删掉——0 键改成 delete 后没人在意下一项还在不在。
  */
 /** 笔画键盘「去掉 0 键，回车加高」的说明：笔画的 0 键打字时也是「下一项」（11-18），去掉后和九键一样没有。 */
 internal fun strokeMergeZeroSubtitle(cornerSymbolInput: Boolean, reverseSymbolSwipe: Boolean): String {
     val zero = if (cornerSymbolInput) "0 改在回车上${if (reverseSymbolSwipe) "上滑" else "下滑"}输入" else "0 到数字键盘里打"
-    return "没有「下一项」键，$zero"
+    return zero
 }
 
 internal fun t9MergeZeroSubtitle(cornerSymbolInput: Boolean, reverseSymbolSwipe: Boolean): String {
     val zero = if (cornerSymbolInput) "0 改在回车上${if (reverseSymbolSwipe) "上滑" else "下滑"}输入" else "0 到数字键盘里打"
-    return "没有「下一项」键，$zero"
+    return zero
 }
 
 /** 「空格上滑输入 0」的说明：去掉了 0 键时没有右边那个键，只说空格。 */

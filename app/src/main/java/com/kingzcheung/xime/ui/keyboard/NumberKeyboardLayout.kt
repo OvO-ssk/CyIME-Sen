@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
@@ -213,7 +214,6 @@ private fun NumberRows(
     specialKeyTextColor: Color = Color.White,
     enterKeyText: String = "确定",
 ) {
-    val modeWeight = NineGridFrame.BOTTOM_MODE
     // 左栏符号和数字键同一个字号（用户 11-18：符号和按键字号不一样）。
     val symFontSize = if (compactMode) 16.sp else KeyboardKeyMetrics.LabelSize
     val keyFontSize = if (compactMode) 16.sp else androidx.compose.ui.unit.TextUnit.Unspecified
@@ -273,18 +273,34 @@ private fun NumberRows(
             }
         }
         Row(Modifier.fillMaxWidth().weight(1f)) {
+            val foldHalf = LocalT9SplitHalf.current
             // 分体九键只留「符」：「返回」回九键没用（九键就在旁边那半），0 补上它的宽（[LocalT9SplitHalf]）。
-            val modeSlots = if (LocalT9SplitHalf.current) listOf(1)
+            val modeSlots = if (foldHalf) listOf(1)
                 else com.kingzcheung.xime.keyboard.modeSlotOrder(LocalKeyboardInputPreferences.current.swapModeKeys)
+            // 12-13 他：底排和九键 / 26 键同一套比例（总份 5.0）——0 左边三个键［！@#］［中］［🌐］均分，
+            // 0 右边［.:］［回车］取九键的 0.62 / 0.96。这样三个键盘的底排位置对得齐。
             for (slot in modeSlots)
                 KeyboardModeKey(slot = slot, page = KeyboardInputPage.NUMBERS,
                 onKeyPress = onKeyPress, backgroundColor = specialKeyBackgroundColor,
-                textColor = specialKeyTextColor, modifier = Modifier.weight(modeWeight),
+                textColor = specialKeyTextColor, modifier = Modifier.weight(NineGridFrame.BOTTOM_LEAD),
                 onKeyPressDown = onKeyPressDown, shadowEnabled = shadowEnabled,
                 shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius)
+            // 地球键（12-13 他）：九键 / 26 键底排都有，数字键盘也补上，均分那一格。
+            LanguageKeyButton(
+                icon = rememberVectorPainter(Icons.Default.Language),
+                onClick = { onKeyPress("ime_switch") },
+                backgroundColor = specialKeyBackgroundColor, iconColor = specialKeyTextColor,
+                modifier = Modifier.weight(NineGridFrame.BOTTOM_LEAD),
+                onPress = { onKeyPressDown?.invoke("ime_switch") },
+                shadowEnabled = shadowEnabled, shadowElevation = shadowElevation,
+                shadowShapeRadius = shadowShapeRadius,
+            )
             KeyButton(text = "0", isTypingKey = true, onClick = { onKeyPress("0") },
                 backgroundColor = keyBackgroundColor, textColor = keyTextColor,
-                modifier = Modifier.weight(NineGridFrame.MAIN - modeSlots.size * modeWeight).testTag("number-zero"), onPress = { onKeyPressDown?.invoke("0") },
+                // 0 和九键的空格同一格；分体时少了一个模式键，那份宽补给它（同九键空格）。
+                modifier = Modifier.weight(NineGridFrame.BOTTOM_SPACE +
+                    if (foldHalf) NineGridFrame.BOTTOM_LEAD else 0f).testTag("number-zero"),
+                onPress = { onKeyPressDown?.invoke("0") },
                 shadowEnabled = shadowEnabled, shadowElevation = shadowElevation,
                 shadowShapeRadius = shadowShapeRadius, fontSize = keyFontSize)
             // 点键上角标「:」（用户 11-09：IP 后面接端口 192.168.1.1:8080）。和空格两侧标点键同一个「底排标点固定上滑」：
@@ -292,7 +308,7 @@ private fun NumberRows(
             val bottomSwipeUp = LocalKeyboardInputPreferences.current.bottomPunctuationSwipeUp
             SwipeableKeyButton(text = ".", onClick = { onKeyPress(".") },
                 backgroundColor = keyBackgroundColor, textColor = keyTextColor,
-                modifier = Modifier.weight(NineGridFrame.ACTION).testTag("number-dot-key"), onPress = { onKeyPressDown?.invoke(".") },
+                modifier = Modifier.weight(NineGridFrame.BOTTOM_COMMA).testTag("number-dot-key"), onPress = { onKeyPressDown?.invoke(".") },
                 swipeText = NUMBER_DOT_ALTERNATE, symbolInputText = NUMBER_DOT_ALTERNATE,
                 onSwipe = { onKeyPress(NUMBER_DOT_ALTERNATE) }, onSwipeStateChange = onSwipeStateChange,
                 followSymbolSwipeDirection = !bottomSwipeUp, keepSymbolSwipeOnLongPress = bottomSwipeUp,
@@ -300,7 +316,7 @@ private fun NumberRows(
                 shadowShapeRadius = shadowShapeRadius, fontSize = keyFontSize)
             ActionKeyButton(text = enterKeyText, onClick = { onKeyPress("enter") },
                 backgroundColor = specialKeyBackgroundColor, textColor = specialKeyTextColor,
-                modifier = Modifier.weight(NineGridFrame.ACTION), onPress = { onKeyPressDown?.invoke("enter") },
+                modifier = Modifier.weight(NineGridFrame.BOTTOM_ENTER), onPress = { onKeyPressDown?.invoke("enter") },
                 shadowEnabled = shadowEnabled, shadowElevation = shadowElevation,
                 shadowShapeRadius = shadowShapeRadius, fontSize = ctrlFontSize)
         }
