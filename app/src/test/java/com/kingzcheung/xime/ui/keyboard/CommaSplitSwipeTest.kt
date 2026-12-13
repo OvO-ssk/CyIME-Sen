@@ -54,7 +54,7 @@ class CommaSplitSwipeTest {
     }
 
     private fun swipeDownOnComma(down: Boolean = true) {
-        val c = rule.onNode(androidx.compose.ui.test.hasTestTag("qwerty-punctuation-key"), true)
+        val c = rule.onNode(androidx.compose.ui.test.hasTestTag("qwerty-comma-period-key"), true)
             .fetchSemanticsNode().boundsInRoot.center
         val to = Offset(c.x, c.y + (if (down) 70f else -70f) * rule.density.density)
         rule.onRoot().performTouchInput {

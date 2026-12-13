@@ -3,7 +3,6 @@ package com.kingzcheung.xime.ui.keyboard
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -123,11 +122,8 @@ internal fun filledSidesCardShape(touchesLeft: Boolean, touchesRight: Boolean, r
         bottomStart = if (roundedBottom && touchesLeft) FloatingKeyboardCardCorner else 0.dp,
     )
 
-/** 「自动透明度」：悬浮键盘多久没有操作就把卡片淡下去（12-13 他说的三秒）。 */
+/** 「自动透明度」：悬浮键盘多久没有操作就通知宿主把卡片淡下去（12-13 他说的三秒）。 */
 internal const val FLOATING_IDLE_DIM_MS = 3_000L
-
-/** 「自动透明度」淡下去、涨回来各用多久。 */
-internal const val FLOATING_IDLE_DIM_FADE_MS = 400
 
 /** 悬浮卡片顶上的拖动条：横条所在的抓取区长宽（12-13 他：拖动条改到键盘最上方）。 */
 internal const val FLOATING_TOP_DRAG_WIDTH_DP = 168f
@@ -155,6 +151,11 @@ internal fun FloatingKeyboardContainer(
     dragIndicatorColor: Color? = null,
     onDrag: (dx: Float, dy: Float) -> Unit,
     onDragEnd: () -> Unit,
+    /**
+     * 「自动透明度」：三秒没有操作（true）、碰了一下（false）。宿主按它改 `keyboardOpacity`，
+     * 走设置里那条透明度，玻璃窗口、窗口底色一起跟着淡，不会像单加一层 alpha 那样整块发糊（12-13 他）。
+     */
+    onIdleDim: ((Boolean) -> Unit)? = null,
     onDock: () -> Unit = {},
     /** 调节模式中的唯一预览矩形；非空时直接决定真实卡片最终位置与尺寸。 */
     previewRectState: State<ResizeRect>? = null,
@@ -575,17 +576,15 @@ internal fun FloatingKeyboardContainer(
         }
         // 正常态和调节态共用 TopStart 放置，不在确认时重新换坐标系。
         val context = LocalContext.current
-        // 12-13 他：悬浮键盘「自动透明度」——三秒没有操作就把卡片再淡下去一档（倍率乘在原透明度上），
+        // 12-13 他：悬浮键盘「自动透明度」——三秒没有操作就通知宿主把透明度降到「用户设定 × 倍率」，
         // 碰一下立刻回到原来的透明度。设置见「键盘尺寸与位置」，只在悬浮时生效。
+        // 这里只判定该淡了没有；真正改的是宿主里的 keyboardOpacity，和设置里那条透明度同一个数值、同一套渲染。
         val autoDimPrefs = remember { SettingsPreferences.getPrefsPublic(context) }
         var autoDimEnabled by remember { mutableStateOf(SettingsPreferences.isFloatingAutoOpacityEnabled(context)) }
-        var autoDimValue by remember { mutableFloatStateOf(SettingsPreferences.floatingAutoOpacity(context)) }
         DisposableEffect(autoDimPrefs) {
             val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-                if (key == SettingsPreferences.KEY_FLOATING_AUTO_OPACITY ||
-                    key == SettingsPreferences.KEY_FLOATING_AUTO_OPACITY_ENABLED || key == null) {
+                if (key == SettingsPreferences.KEY_FLOATING_AUTO_OPACITY_ENABLED || key == null) {
                     autoDimEnabled = SettingsPreferences.isFloatingAutoOpacityEnabled(context)
-                    autoDimValue = SettingsPreferences.floatingAutoOpacity(context)
                 }
             }
             autoDimPrefs.registerOnSharedPreferenceChangeListener(listener)
@@ -594,23 +593,28 @@ internal fun FloatingKeyboardContainer(
         // 最后一次交互的时刻（普通数组，不是 State：每一下触摸都写状态会把整块键盘重组一遍）。
         val lastTouchAt = remember { longArrayOf(0L) }
         var dimmed by remember { mutableStateOf(false) }
-        val idleAlpha = animateFloatAsState(if (dimmed) autoDimValue else 1f,
-            animationSpec = tween(FLOATING_IDLE_DIM_FADE_MS), label = "floating-idle-opacity")
-        LaunchedEffect(isFloatingMode, autoDimEnabled) {
-            if (!isFloatingMode || !autoDimEnabled) {
-                dimmed = false
+        val idleDimCallback by rememberUpdatedState(onIdleDim)
+        fun reportDim(next: Boolean) {
+            if (dimmed == next) return
+            dimmed = next
+            idleDimCallback?.invoke(next)
+        }
+        // 调节界面里透明度滑条正占着 keyboardOpacity，这时不掺和。
+        val idleDimAllowed = isFloatingMode && autoDimEnabled && previewRect == null
+        LaunchedEffect(idleDimAllowed) {
+            if (!idleDimAllowed) {
+                reportDim(false)
                 return@LaunchedEffect
             }
             lastTouchAt[0] = android.os.SystemClock.uptimeMillis()
-            // 只在这里轮询，状态只在「要不要变淡」翻转时写一次，动画期间不重组键盘。
+            // 只在这里轮询，状态只在「要不要变淡」翻转时写一次。
             while (true) {
-                val idle = android.os.SystemClock.uptimeMillis() - lastTouchAt[0] >= FLOATING_IDLE_DIM_MS
-                if (dimmed != idle) dimmed = idle
+                reportDim(android.os.SystemClock.uptimeMillis() - lastTouchAt[0] >= FLOATING_IDLE_DIM_MS)
                 kotlinx.coroutines.delay(250)
             }
         }
         // 有任何手指按下就算一次交互（Initial 阶段看得到，也不吃掉按键的手势）。
-        val idleTouchWatcher = if (isFloatingMode && autoDimEnabled) Modifier.pointerInput(Unit) {
+        val idleTouchWatcher = if (idleDimAllowed) Modifier.pointerInput(Unit) {
             awaitPointerEventScope {
                 while (true) {
                     val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
@@ -672,14 +676,12 @@ internal fun FloatingKeyboardContainer(
                 .clip(FloatingKeyboardCardShape)
                 // 边框和长按进度画在透明度图层外面：键盘调得再透明，进度也看得清。
                 .floatingLockOutline(geometryLocked, lockSweep, highlightColor, lockNudge)
-                // 自动透明度：倍率在图层里读（延迟读，不重组键盘），三秒没操作时整卡淡下去。
+                // 自动透明度：只在 Initial 轮记一下有没有手指按下，透明度由宿主改（见 onIdleDim）。
                 .then(idleTouchWatcher)
                 .graphicsLayer {
-                    val factor = idleAlpha.value
-                    val shown = (opacity * factor).coerceIn(0.15f, 1f)
-                    alpha = shown
+                    alpha = opacity.coerceIn(0.3f, 1f)
                     // 只有半透明时才需要离屏合成；不透明时用 Auto，少一次全卡片离屏绘制。
-                    compositingStrategy = if (shown < 1f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+                    compositingStrategy = if (opacity < 1f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
                 }
                 .testTag("floating-keyboard-card")
         ) {

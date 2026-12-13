@@ -15,6 +15,11 @@ internal object NineGridFrame {
     const val BOTTOM_MODE = 0.8f
     const val BOTTOM_SPACE = 1.8f
     const val BOTTOM_LANGUAGE = 0.8f
+    /**
+     * 九键底排的回车（12-13 他）：原来在右栏里只能用 ACTION 的 0.8，和清空/重输一样宽；
+     * 现在站到底排，吃掉 🌐 让出来的半格 = 0.8 + 0.4。底排总份数仍是 5.0。
+     */
+    const val BOTTOM_ENTER = 1.2f
     /** 左栏符号面板一屏放几格，多出的上下滑。 */
     const val SIDE_VISIBLE_SLOTS = 4
 }

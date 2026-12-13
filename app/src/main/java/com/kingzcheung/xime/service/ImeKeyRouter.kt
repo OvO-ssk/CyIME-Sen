@@ -1693,6 +1693,18 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         // 空串会越界崩溃（2026-09-14 真机实证：滑动手势 commit 值为空时触发）。
         if (key.isEmpty()) return
         val admission = service.inputReadiness.ticket() ?: return
+        // 12-13 他：九键 0 键在「空格上滑输入 0」开着、又没有候选时就是删除键。要的是真删除——
+        // 删光标**右边**那个字（Del），不是退格；组合态里往右删没意义，照退格清编码。
+        if (key == "delete_forward") {
+            val cand = service.candidateState.value
+            if (cand.isComposing || cand.inputText.isNotEmpty()) handleDeleteKey()
+            else runCatching {
+                val ic = service.currentInputConnection ?: return
+                if (!ic.getSelectedText(0).isNullOrEmpty()) ic.commitText("", 1)
+                else ic.deleteSurroundingText(0, 1)
+            }
+            return
+        }
         if (key != "delete" && service.candidateState.value.isDeletionRecovery) dismissDeletionRecovery()
         val manualSpacePick = selectedEnglishCompletion.take(key, hardwareEvent != null)
         // Capture what Space meant at touch time; a later Next tap must not change this queued commit.

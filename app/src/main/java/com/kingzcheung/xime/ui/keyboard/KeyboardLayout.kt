@@ -1202,8 +1202,18 @@ fun KeyboardLayout(
                         japanese = LocalKeyboardPunctuation.current?.japanese == true)
                     val punctuationCount = (if (commaOnLeft) 1 else 0) + (if (periodOnRight) 1 else 0)
                     val zhuyinBottomKeyWeight = bottom.punctuation * com.kingzcheung.xime.service.ZhuyinKeys.ALIGNED_BOTTOM_KEY_WEIGHT
-                    val bottomSpaceWeight = bottom.space + bottom.punctuation * (1 - punctuationCount) -
-                        if (zhuyinAligned) zhuyinBottomKeyWeight * 2 else 0f
+                    // 12-13 他：26 键（含英文、14 键）底排改成和九键一样的六个键——
+                    // 符号 | 数字 | 🌐 | 空格 | （，。） | 回车。空格两边的两个标点键去掉，
+                    // 让出来的宽度给回车（回车从 1.7 加半格到 2.3）；空格照旧 3.9，不再把让出来的份吃掉。
+                    // 注音（尤其对齐排列）还有 ㄦ、删除键要放，保持原来那一套。
+                    val sixKeyBottom = !zhuyin
+                    /** 数字、🌐、（，。）三个半格一样宽：都是数字键的一半。 */
+                    val halfCellWeight = bottom.mode / 2
+                    val enterBottomWeight = if (sixKeyBottom) bottom.enter + halfCellWeight
+                        else bottom.enter + bottom.language / 2
+                    val bottomSpaceWeight = if (sixKeyBottom) bottom.space
+                        else bottom.space + bottom.punctuation * (1 - punctuationCount) -
+                            if (zhuyinAligned) zhuyinBottomKeyWeight * 2 else 0f
                     // 键面写什么就上屏什么：只有与当前宽度一致的全角标点走普通按键；
                     // 半角模式下滑的全角标点、中文状态的半角标点都原样上屏，避免被宽度设置转回去。
                     val commitPunctuation: (String) -> Unit = { text ->
@@ -1375,17 +1385,25 @@ fun KeyboardLayout(
                     }
 
                     // 第四行（控制行）
+                    // 12-13 他：这一排六个键（符号、数字、🌐、空格、（，。）、回车）挨紧一点——现在键看着太小。
+                    // 声明值取当前单侧缝（非默认值解析时按一半算单侧），正好把左右缝减半；上下缝照旧。
+                    val keyMetrics = LocalKeyboardKeyVisualMetrics.current
+                    val tightBottomGap = PaddingValues(
+                        horizontal = (keyMetrics.insetX ?: KeyVisualPolicy.DeclaredDefaultGap).dp,
+                        vertical = KeyVisualPolicy.DeclaredDefaultGap.dp,
+                    )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f),
                     ) {
+                    CompositionLocalProvider(LocalKeyVisualPadding provides tightBottomGap) {
                         if (isVoiceMode && !isVoiceSticky) {
                             DummyKeyButton(
                                 backgroundColor = specialKeyBackgroundColor.copy(alpha = 0.5f),
                                 modifier = Modifier.weight(bottom.mode * 2)
                             )
-                            if (commaOnLeft) DummyKeyButton(
+                            if (commaOnLeft && !sixKeyBottom) DummyKeyButton(
                                 backgroundColor = specialKeyBackgroundColor.copy(alpha = 0.5f),
                                 modifier = Modifier.weight(bottom.punctuation)
                             )
@@ -1409,6 +1427,8 @@ fun KeyboardLayout(
                                 if (slot == 2) LanguageKeyCell(bottom.mode / 2)
                             }
 
+                            // 12-13 他：六个键的底排里，空格左边不再画标点键（宽度留给空格和回车）。
+                            if (!sixKeyBottom) {
                             if (leftPunctuation != null) PunctuationKey(leftPunctuation, "qwerty-punctuation-key", leftSplit, commaLongPress)
                             else if (commaOnLeft) {
                             // 逗号 — 从配置读取 "'"
@@ -1522,11 +1542,12 @@ fun KeyboardLayout(
                                 )
                             }
                             }
+                            }
                         }
 
                         // 分体时空格在中线处分成左右两块，两块都是完整的空格键。
                         val spaceParts = if (splitKeyboard) SplitKeyboardGeometry.spaceSplit(bottom, bottomSpaceWeight,
-                            bottom.mode * 2f + if (commaOnLeft) bottom.punctuation else 0f).toList()
+                            bottom.mode * 2f + if (commaOnLeft && !sixKeyBottom) bottom.punctuation else 0f).toList()
                             else listOf(bottomSpaceWeight)
                         spaceParts.forEachIndexed { part, spaceWeight ->
                             if (part > 0) SplitGapSpacer(3, splitGapDp)
@@ -1549,7 +1570,7 @@ fun KeyboardLayout(
                             )
                         }
 
-                        if (rightPunctuation != null) {
+                        if (rightPunctuation != null && !sixKeyBottom) {
                             if (isVoiceMode && !isVoiceSticky) DummyKeyButton(
                                 backgroundColor = keyBackgroundColor.copy(alpha = 0.5f),
                                 modifier = Modifier.weight(bottom.punctuation)
@@ -1601,11 +1622,11 @@ fun KeyboardLayout(
                         if (isVoiceMode && !isVoiceSticky) {
                             DummyKeyButton(
                                 backgroundColor = keyBackgroundColor.copy(alpha = 0.5f),
-                                modifier = Modifier.weight(bottom.language / 2)
+                                modifier = Modifier.weight(halfCellWeight)
                             )
                             DummyKeyButton(
                                 backgroundColor = specialKeyBackgroundColor.copy(alpha = 0.5f),
-                                modifier = Modifier.weight(bottom.enter + bottom.language / 2)
+                                modifier = Modifier.weight(enterBottomWeight)
                             )
                         } else {
                             // （，。）键：点一下逗号、上滑句号。全角/半角跟「空格旁的标点」同一套设置。
@@ -1614,18 +1635,23 @@ fun KeyboardLayout(
                                 japanese = LocalKeyboardPunctuation.current?.japanese == true)
                             val commaCell = commaPeriod.first
                             val commaTail = commaPeriod.second
-                            if (commaCell != null && commaTail != null) {
+                            if (sixKeyBottom && commaCell != null && commaTail != null) {
                                 CompositionLocalProvider(LocalKeyboardPunctuation provides null) {
                                     SwipeableKeyButton(
                                         layoutMode = KeysConfigHelper.getButtonLayout(isAsciiMode),
-                                        followSymbolSwipeDirection = true,
+                                        // 分词原来挂在空格左边那个逗号键的下滑上；那两个键去掉了，挪到这个（，。）键。
+                                        followSymbolSwipeDirection = !keyLabelPrefs.bottomPunctuationSwipeUp && !leftSplit,
+                                        keepSymbolSwipeOnLongPress = keyLabelPrefs.bottomPunctuationSwipeUp,
                                         text = commaCell.primary,
                                         onClick = { commitPunctuation(commaCell.primary) },
                                         backgroundColor = keyBackgroundColor,
                                         textColor = keyTextColor,
-                                        modifier = Modifier.weight(bottom.language / 2).testTag("qwerty-comma-period-key"),
+                                        modifier = Modifier.weight(halfCellWeight).testTag("qwerty-comma-period-key"),
                                         swipeText = commaTail.primary,
                                         onSwipe = { commitPunctuation(commaTail.primary) },
+                                        swipeDownText = if (leftSplit) SYLLABLE_SEPARATOR else null,
+                                        swipeDownKeyLabel = if (leftSplit && swipeDownHintsEnabled) SYLLABLE_SEPARATOR else null,
+                                        onSwipeDown = if (leftSplit) ({ _: String -> onKeyPress(SYLLABLE_SEPARATOR) }) else null,
                                         onSwipeStateChange = { state, bounds -> processSwipeState(state, bounds) },
                                         onPress = { onKeyPressDown?.invoke(commaCell.primary) },
                                         onRelease = { onKeyRelease?.invoke(commaCell.primary) },
@@ -1664,7 +1690,7 @@ fun KeyboardLayout(
                                 },
                                 backgroundColor = specialKeyBackgroundColor,
                                 textColor = specialKeyTextColor,
-                                modifier = Modifier.weight(bottom.enter + bottom.language / 2).testTag("qwerty-enter-key")
+                                modifier = Modifier.weight(enterBottomWeight).testTag("qwerty-enter-key")
                                     .onGloballyPositioned { enterBounds = dragSpace.bounds(it) },
                                 onPress = { onKeyPressDown?.invoke("enter") },
                                 onRelease = { onKeyRelease?.invoke("enter") },
@@ -1675,6 +1701,7 @@ fun KeyboardLayout(
                                 onLongClick = enterLongPressNewline(enterKeyText) { if (!shiftSlideTargets.ctrlEnter()) shiftEnter() },
                             )
                         }
+                    }
                     }
                 }
 

@@ -751,6 +751,20 @@ internal fun rememberImeKeyboardCallbacks(
                         SettingsPreferences.setFloatingOffsetY(service, s.floatingOffsetY, isLandscape)
                     }
                 },
+                // 12-13 他：悬浮键盘「自动透明度」。淡下去就是把 keyboardOpacity 换成「用户设定 × 倍率」——
+                // 和设置里那条透明度同一个值、同一套渲染（玻璃窗口、窗口底色、面板模糊判定都跟着变），
+                // 不是在最后再叠一层 alpha（那样玻璃还在，整块发糊）。
+                onFloatingIdleDim = { dimmed ->
+                    val s = service.uiState.value
+                    if (s.isFloatingMode && !s.showKeyboardResize) {
+                        val base = SettingsPreferences.getKeyboardOpacity(service)
+                        val target = if (dimmed) minOf(base, base * SettingsPreferences.floatingAutoOpacity(service))
+                            .coerceIn(0.15f, 1f) else base
+                        if (kotlin.math.abs(s.keyboardOpacity - target) > 0.001f) {
+                            service.uiState.value = s.copy(keyboardOpacity = target)
+                        }
+                    }
+                },
             ),
         )
     }
