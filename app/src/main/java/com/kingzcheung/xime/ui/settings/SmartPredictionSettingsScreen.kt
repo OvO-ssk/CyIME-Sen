@@ -235,20 +235,12 @@ fun SmartPredictionSettingsContent(
                         Modifier.fillMaxWidth().padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.settingsSearchAnchor("记住自造词的次数"),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text("记住自造词的次数", style = MaterialTheme.typography.titleSmall)
-                                Text("打这么多遍之后，这个词才进候选；默认关闭，0 也为关闭",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Text(if (t9Threshold == 0) "关闭" else "$t9Threshold 次",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.primary)
-                        }
+                        SliderHeader(
+                            anchor = "记住自造词的次数",
+                            title = "记住自造词的次数",
+                            subtitle = "打这么多遍之后才进候选；0 是默认档，等于关闭",
+                            valueText = if (t9Threshold == 0) "关闭" else "$t9Threshold 次",
+                        )
                         // 档位不是等差的：0 之后直接跳到 3，所以按索引滑，不走原值。
                         Slider(
                             value = t9Steps.indexOf(t9Threshold).coerceAtLeast(0).toFloat(),
@@ -297,19 +289,12 @@ fun SmartPredictionSettingsContent(
                         Modifier.fillMaxWidth().padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.settingsSearchAnchor("打几成码就提前出词"),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text("打几成码就提前出词", style = MaterialTheme.typography.titleSmall)
-                                Text(if (t9Enabled) "打满全码的这么多比例就召回，至少 4 位" else "先打开上面的次数",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Text("$t9Ratio%", style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.primary)
-                        }
+                        SliderHeader(
+                            anchor = "打几成码就提前出词",
+                            title = "打几成码就提前出词",
+                            subtitle = if (t9Enabled) "打满全码的这么多比例就召回，至少 4 位" else "先打开上面的次数",
+                            valueText = "$t9Ratio%",
+                        )
                         Slider(
                             value = t9Ratio.toFloat(),
                             onValueChange = { t9Ratio = it.roundToInt() / 10 * 10 },
@@ -356,6 +341,32 @@ internal fun PredictionSwitches(chineseEnabled: Boolean, loading: Boolean, onChi
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         HorizontalDivider()
         EnglishSuggestionToggles()
+    }
+}
+
+/**
+ * 滑块的标题块：值贴在标题这一行的右端，说明单独占满整行，滑块再接在下面。
+ * 原来值和说明挤在同一行，说明被值的宽度挤成三行，值又竖直居中落在说明句子中间
+ * （12-13 用户截图：「3 次」正好卡在「0 也为关闭」之间，看着像错位）。
+ */
+@Composable
+private fun SliderHeader(
+    anchor: String,
+    title: String,
+    subtitle: String,
+    valueText: String,
+) {
+    Column(
+        Modifier.fillMaxWidth().settingsSearchAnchor(anchor),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            Text(valueText, style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary)
+        }
+        Text(subtitle, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
