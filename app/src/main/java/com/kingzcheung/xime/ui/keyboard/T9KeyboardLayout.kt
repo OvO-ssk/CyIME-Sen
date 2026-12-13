@@ -940,7 +940,9 @@ private fun T9ActionColumn(
             backgroundColor = specialKeyBackgroundColor,
             iconColor = specialKeyTextColor,
             // 12-13 他：退格图标放大到和 0 键那个 delete 一样大（仅图标，键不变）。
+            // 图标大了以后「清空」两个字被挤到图标上，提示再往上抬 5dp（还放不下时照旧只留图标）。
             iconSize = T9DeleteIconDp.dp,
+            hintLift = 5.dp,
             modifier = Modifier.weight(1f).testTag("t9-delete-key").semantics { contentDescription = "删除" },
             swipeText = if (compactMode) null else "清空",
             onSwipe = { onKeyPress("clear_composition") },
@@ -1021,7 +1023,9 @@ private fun T9ActionColumn(
                     callbacks.onNextCandidate(candidateState.value)
                 } else commitDirect("0")
             },
-            backgroundColor = keyBackgroundColor, textColor = keyTextColor,
+            // 12-13 他：这个键当 delete 用时底色要和退格、回车一类（功能键色），不能是字母键的主键盘色。
+            backgroundColor = if (deleteOnly) specialKeyBackgroundColor else keyBackgroundColor,
+            textColor = if (deleteOnly) specialKeyTextColor else keyTextColor,
             // 拖出超过键盘一半宽或高（设置里可调）才算拖动选词（画出拖线），拖到候选上松手等于按住 Shift 选它（有英文上屏英文）；
             // 没拖那么远仍是本键的左滑「上一项」等手势（用户 10-25）。拖动选词和 26 键 Shift 拖动一样不看释义词典：
             // 注释是拼音时照样选中文候选（用户 10-31：九键拖不动了）；只有长按对调中英要等词典。

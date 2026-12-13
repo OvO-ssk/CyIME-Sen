@@ -939,23 +939,32 @@ fun SwipeableKeyButton(
 
                 // 上滑提示与角标文字相同（如九键/笔画上滑输入键面数字）时不再重复渲染提示，
                 // 角标已表达该信息；swipeText 状态保持非空，上滑触发与气泡不受影响。
-                if (hintsVisible && !dpHidesCorners && flickPreview?.fromTop != true && !upCornerLabel.isNullOrEmpty() && upCornerLabel != badgeText) {
+                // 12-13 他：「清空右侧」这四个字被切成「清空右」、也不在键中间。字多的提示按键宽缩到放得下，
+                // 整行居中；一两个字（数字、符号角标）照旧贴右上角。功能键的这行字跟着「功能键不显示提示字」走。
+                val fnHintsHidden = inputPreferences.hideFunctionKeyHints && !isTypingKey
+                if (hintsVisible && !dpHidesCorners && !fnHintsHidden && flickPreview?.fromTop != true &&
+                    !upCornerLabel.isNullOrEmpty() && upCornerLabel != badgeText) {
                     val keyLabel = upCornerLabel
                     val displayText = if (keyLabel.length <= 4) keyLabel else keyLabel.take(4)
+                    val wideHint = displayText.length >= 3
+                    val hintFont = if (wideHint) minOf(effectiveSwipeFontSize.value,
+                        (keyWidthDp - 8f) / (displayText.length * 1.06f)).coerceAtLeast(7f)
+                        else effectiveSwipeFontSize.value
                     Text(
                         text = punctuationKeyLabel(displayText),
                         color = keyHintColor(resolvedText, frostedGlass, 0.6f, LocalKeyboardInputPreferences.current.cornerHintOpacity),
-                        fontSize = effectiveSwipeFontSize,
-                        lineHeight = (effectiveSwipeFontSize.value * 1.2f).sp,
+                        fontSize = hintFont.sp,
+                        lineHeight = (hintFont * 1.2f).sp,
                         fontWeight = FontWeight.Medium,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
-                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 5.dp),
+                        modifier = if (wideHint) Modifier.align(Alignment.TopCenter).padding(top = 2.dp)
+                            else Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 5.dp),
                         fontFamily = keyLabelFontFamily
                     )
                 }
 
-                if (downLine == null && hintsVisible && !dpHidesCorners && flickPreview?.fromTop != false && !downCornerLabel.isNullOrEmpty()) {
+                if (downLine == null && hintsVisible && !dpHidesCorners && !fnHintsHidden && flickPreview?.fromTop != false && !downCornerLabel.isNullOrEmpty()) {
                     val displayText = if (downCornerLabel.length <= 4) downCornerLabel else downCornerLabel.take(4)
                     Text(
                         text = punctuationKeyLabel(displayText),
@@ -1195,6 +1204,8 @@ fun SwipeableIconKeyButton(
     modifier: Modifier = Modifier,
     isHighlighted: Boolean = false,
     iconSize: androidx.compose.ui.unit.Dp = KeyboardKeyMetrics.FunctionIconSize,
+    /** 提示字再往上抬多少：图标放大后仍给「清空」这类提示字留出位置（九键右栏退格，12-13）。 */
+    hintLift: androidx.compose.ui.unit.Dp = 0.dp,
     swipeText: String? = null,
     onSwipe: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
@@ -1346,7 +1357,11 @@ fun SwipeableIconKeyButton(
         val contentScale = keyContentScale(maxWidth.value, maxHeight.value)
         val hintSize = 10f * adaptiveHintScale(contentScale)
         val renderedIconSize = keyIconSizeDp(maxWidth.value, maxHeight.value, iconSize.value).dp
-        val hintOffset = KeyboardKeyMetrics.hintOffsetDp(maxHeight.value, hintSize, density.fontScale, contentScale).dp
+        // 图标比默认大时（九键右栏退格放大到 26dp），提示字要再往上抬一点才不压图标；
+        // 抬完的间距仍受键高限制，矮键上照旧只留图标（12-13 他：退格的「清空」两个字被图标挤没了）。
+        val hintOffset = KeyboardKeyMetrics.hintOffsetDp(maxHeight.value, hintSize, density.fontScale, contentScale)
+            .plus(hintLift.value).dp
+            .let { it.coerceAtMost(((maxHeight.value - hintSize * density.fontScale * 1.2f) / 2f - 1f).coerceAtLeast(0f).dp) }
         val hintFits = KeyboardKeyMetrics.hintClearsIcon(hintOffset.value, hintSize, density.fontScale, renderedIconSize.value)
         Box(Modifier.fillMaxSize().graphicsLayer {
             alpha = 1f - (flickPreview?.progress ?: 0f)

@@ -258,6 +258,10 @@ internal fun measureSwipeBubble(swipeState: SwipeState, keyBounds: Rect, keyBack
     // 量的字号必须和画的一样大：滑动气泡的字是按 selectedFontSizePx（20sp）画的（见下面的 drawText），
     // 以前这里按 16sp 量，四个字的「清空右侧」量短了、画出去两头被裁掉，看着像没居中（12-13 他）。
     bubbleMeasurePaint.textSize = with(density) { 20.sp.toPx() } * bubbleScale
+    // 画的时候是粗体 + 键盘标签字体（见 drawText 前的 isFakeBoldText），量的时候也得一样，
+    // 否则四个字的「清空右侧」量窄了、两头被 clipRect 切掉，看着就不居中。
+    bubbleMeasurePaint.typeface = keyLabelTypeface
+    bubbleMeasurePaint.isFakeBoldText = true
 
     // A single long-press choice (the digit of a nine-key flick key) is the round bubble too.
     // 文字菜单（两项以上、没有图标）和按键手势同一份：默认项那格对准按键，格子贴着字宽（11-24 长按方案）。
