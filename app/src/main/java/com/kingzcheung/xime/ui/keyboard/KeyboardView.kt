@@ -687,6 +687,7 @@ fun KeyboardView(
         dragIndicatorColor = floatingDragIndicatorColor,
         onDrag = { dx, dy -> callbacks.onFloatingKeyboardDrag?.invoke(dx, dy) },
         onDragEnd = { callbacks.onFloatingKeyboardDragEnd?.invoke() },
+        onIdleDim = callbacks.onFloatingIdleDim,
         onDock = { callbacks.onFloatingModeChange?.invoke(false) },
         // 固定键盘顶边的把手：往上拉变悬浮，和工具栏「悬浮」同一个切换。平板都有；手机上卡片比屏幕窄时也有
         // （横屏收窄居中、两边露出应用，看着就像悬浮，用户往上拽就该真的变悬浮，GitHub #155 等好几人当成悬浮）。

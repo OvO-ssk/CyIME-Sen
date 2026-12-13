@@ -226,6 +226,7 @@ data class KeyboardCallbacks(
     val onFloatingModeChange: ((Boolean) -> Unit)? get() = floating.onFloatingModeChange
     val onFloatingKeyboardDrag: ((dx: Float, dy: Float) -> Unit)? get() = floating.onFloatingKeyboardDrag
     val onFloatingKeyboardDragEnd: (() -> Unit)? get() = floating.onFloatingKeyboardDragEnd
+    val onFloatingIdleDim: ((Boolean) -> Unit)? get() = floating.onFloatingIdleDim
     val onFloatingKeyboardRotate: ((degrees: Float) -> Unit)? get() = floating.onFloatingKeyboardRotate
     val onFloatingKeyboardResize: ((widthDp: Int, heightDp: Int, offsetXDp: Int, bottomOffsetDp: Int) -> Unit)? get() = floating.onFloatingKeyboardResize
     val onOneHandedSwitchSide: (() -> Unit)? get() = floating.onOneHandedSwitchSide
@@ -478,6 +479,12 @@ data class FloatingCallbacks(
     val onFloatingModeChange: ((Boolean) -> Unit)? = null,
     val onFloatingKeyboardDrag: ((dx: Float, dy: Float) -> Unit)? = null,
     val onFloatingKeyboardDragEnd: (() -> Unit)? = null,
+    /**
+     * 「自动透明度」：悬浮键盘三秒没操作该淡下去了（true）/碰了一下该回来（false）。
+     * 宿主按它改 `keyboardOpacity`——走的就是设置里那条透明度，玻璃、窗口背景一起跟着变（12-13 他：
+     * 只在最后加一层 alpha 会留着玻璃，整块发糊）。
+     */
+    val onFloatingIdleDim: ((Boolean) -> Unit)? = null,
     /** 调节界面确认：保存新的悬浮旋转角（度）。位置随调节结果一起保存。 */
     val onFloatingKeyboardRotate: ((degrees: Float) -> Unit)? = null,
     /** 普通悬浮态拖四角角标松手：保存新的悬浮宽高与位置（不经过调节界面）。 */

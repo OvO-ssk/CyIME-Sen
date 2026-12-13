@@ -235,8 +235,10 @@ internal object SplitKeyboardGeometry {
         bottom: QwertyBottomRowWeights,
         space: Float = bottom.space,
         leftFixed: Float = bottom.mode * 2f + bottom.punctuation,
+        /** 整行总份数。六键底排（26 键 / 九键共用那套）总份是 5.0，不是 [bottom] 的 10.0。 */
+        total: Float = bottom.total,
     ): Pair<Float, Float> {
-        val left = (bottom.total / 2f - leftFixed).coerceIn(space * 0.2f, space * 0.8f)
+        val left = (total / 2f - leftFixed).coerceIn(space * 0.2f, space * 0.8f)
         return left to space - left
     }
 }

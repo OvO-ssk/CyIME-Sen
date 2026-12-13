@@ -1202,8 +1202,23 @@ fun KeyboardLayout(
                         japanese = LocalKeyboardPunctuation.current?.japanese == true)
                     val punctuationCount = (if (commaOnLeft) 1 else 0) + (if (periodOnRight) 1 else 0)
                     val zhuyinBottomKeyWeight = bottom.punctuation * com.kingzcheung.xime.service.ZhuyinKeys.ALIGNED_BOTTOM_KEY_WEIGHT
-                    val bottomSpaceWeight = bottom.space + bottom.punctuation * (1 - punctuationCount) -
-                        if (zhuyinAligned) zhuyinBottomKeyWeight * 2 else 0f
+                    // 12-13 他：26 键（含英文、14 键）底排改成和九键一样的六个键——
+                    // 符号 | 数字 | 🌐 | 空格 | （，。） | 回车。空格两边的两个标点键去掉，
+                    // 让出来的宽度给回车（回车从 1.7 加半格到 2.3）；空格照旧 3.9，不再把让出来的份吃掉。
+                    // 注音（尤其对齐排列）还有 ㄦ、删除键要放，保持原来那一套。
+                    val sixKeyBottom = !zhuyin
+                    /**
+                     * 12-13 他：六键底排和九键共用 NineGridFrame 那一套（总份 5.0）——
+                     * 符号 / 数字 / 🌐 均分，空格一格半，（，。）比半格宽一点，回车缩回一点。
+                     * 两边的键位、键宽才完全一致（26 键以前总份 9.2，空格占 42%，看着太长）。
+                     */
+                    val leadKeyWeight = NineGridFrame.BOTTOM_LEAD
+                    val halfCellWeight = if (sixKeyBottom) NineGridFrame.BOTTOM_COMMA else bottom.mode / 2
+                    val enterBottomWeight = if (sixKeyBottom) NineGridFrame.BOTTOM_ENTER
+                        else bottom.enter + bottom.language / 2
+                    val bottomSpaceWeight = if (sixKeyBottom) NineGridFrame.BOTTOM_SPACE
+                        else bottom.space + bottom.punctuation * (1 - punctuationCount) -
+                            if (zhuyinAligned) zhuyinBottomKeyWeight * 2 else 0f
                     // 键面写什么就上屏什么：只有与当前宽度一致的全角标点走普通按键；
                     // 半角模式下滑的全角标点、中文状态的半角标点都原样上屏，避免被宽度设置转回去。
                     val commitPunctuation: (String) -> Unit = { text ->
@@ -1249,7 +1264,134 @@ fun KeyboardLayout(
                             shadowShapeRadius = shadowShapeRadius,
                         )
                         }
+                    // 12-13 他：🌐 键挪到「数字」键分出来的一半里，紧挨着数字键画。
+                    // 原来它画在地球键自己那一格，那格现在让给（，。）键；整段抄进来是因为位置变了、里面两处 width 要参数化。
+                    @Composable
+                    fun RowScope.LanguageKeyCell(slotWeight: Float) {
+                        // earth — 从配置读取
+                        val k4KeyGesture = KeysConfigHelper.getKeyGesture("earth", isAsciiMode)
+                        val k4TapAction = k4KeyGesture?.tap?.action
+                        // 无 tap 手势配置时回退地球键默认语义：地球图标 + 中英切换。
+                        // 否则键面空白（label=""/icon=null）且点击发出空键值——空键值在
+                        // 中文模式会触发 ImeKeyRouter lowercase()[0] 越界崩溃（2026-09-14 实证）。
+                        val isEarthDefaultTap = k4KeyGesture?.tap == null
+                        val k4TapValue = k4KeyGesture?.tap?.value?.takeIf { it.isNotEmpty() } ?: "ime_switch"
+                        val k4TapLabel = k4KeyGesture?.tap?.label?.takeIf { it.isNotEmpty() } ?: "中"
+                        val k4Icon: Painter? = k4KeyGesture?.tap?.icon?.takeIf { it.isNotEmpty() }?.let { iconName ->
+                            val iv = when (iconName) {
+                                "language", "globe" -> Icons.Default.Language
+                                else -> null
+                            }
+                            iv?.let { rememberVectorPainter(it) }
+                        } ?: if (isEarthDefaultTap) rememberVectorPainter(Icons.Default.Language) else null
+                        val k4SwipeUpRaw = k4KeyGesture?.swipeUp
+                        val k4SwipeUpLabel = if (isAsciiMode)
+                            (k4SwipeUpRaw?.value?.takeIf { it.isNotEmpty() } ?: "")
+                            else (k4SwipeUpRaw?.label?.takeIf { it.isNotEmpty() } ?: k4SwipeUpRaw?.value?.takeIf { it.isNotEmpty() } ?: "")
+                        val k4SwipeUpValue = k4SwipeUpRaw?.value?.takeIf { it.isNotEmpty() }
+                            ?: k4SwipeUpRaw?.label?.takeIf { it.isNotEmpty() }
+                        val k4SwipeUpAction = k4SwipeUpRaw?.action
+                        val k4SwipeDownRaw = k4KeyGesture?.swipeDown
+                        val k4SwipeDownLabel = k4SwipeDownRaw?.label?.takeIf { it.isNotEmpty() }
+                        val k4SwipeDownAction = k4SwipeDownRaw?.action
+                        val k4SwipeDownValue = k4SwipeDownRaw?.value
+                        val k4SwipeDownDisplay = k4SwipeDownRaw?.display ?: DisplayMode.BOTH
+                        val k4SwipeDownBubbleText = if (k4SwipeDownDisplay != DisplayMode.KEY) k4SwipeDownLabel else null
+                        val k4LongPressConfig = k4KeyGesture?.longPress
+                        val k4LongPressDisplay = k4LongPressConfig?.display ?: "key"
+                        val k4LongPressLabels = if (k4LongPressDisplay == "bubble") {
+                            k4LongPressConfig?.values?.map { it.label }?.filter { it.isNotEmpty() }
+                                ?.ifEmpty { null }
+                        } else null
+                        val k4LongPressGestureMap = if (k4LongPressDisplay == "bubble") {
+                            k4LongPressConfig?.values?.associateBy { it.label }
+                        } else null
+                        val k4OnClick: () -> Unit = remember(k4TapAction, k4TapValue, onKeyPress, onGestureAction) {
+                            {
+                                if (k4TapAction != null && k4TapAction != GestureAction.COMMIT) {
+                                    onGestureAction?.invoke(k4TapAction, k4TapValue)
+                                } else {
+                                    onKeyPress(k4TapValue)
+                                }
+                            }
+                        }
+                        val k4OnSwipe: ((String) -> Unit)? = if (k4SwipeUpValue != null && k4SwipeUpAction != GestureAction.NONE) {
+                            remember(k4SwipeUpValue, onKeyPress) { { onKeyPress(k4SwipeUpValue) } }
+                        } else null
+                        val k4OnSwipeDown: ((String) -> Unit)? = if (k4SwipeDownAction != null && k4SwipeDownLabel != null) {
+                            remember(k4SwipeDownAction, k4SwipeDownValue, k4SwipeDownLabel, onKeyPress, onGestureAction, onCommitText) {
+                                val label = k4SwipeDownLabel
+                                { _: String ->
+                                    if (k4SwipeDownAction == GestureAction.COMMIT) {
+                                        (onCommitText ?: onKeyPress)(k4SwipeDownValue?.ifEmpty { label } ?: label)
+                                    } else {
+                                        onGestureAction.invoke(k4SwipeDownAction, k4SwipeDownValue?.ifEmpty { label } ?: label)
+                                    }
+                                    Unit
+                                }
+                            }
+                        } else null
+                        val k4OnLongPressSelect: ((String) -> Unit)? = remember(k4LongPressGestureMap, onGestureAction, onCommitText, onKeyPress) {
+                            { selectedLabel: String ->
+                                val gesture = k4LongPressGestureMap?.get(selectedLabel)
+                                if (gesture != null && gesture.action != GestureAction.COMMIT) {
+                                    onGestureAction.invoke(gesture.action!!, gesture.value.ifEmpty { selectedLabel })
+                                } else {
+                                    commitLongPressChoice(selectedLabel, onCommitText, onKeyPress)
+                                }
+                                Unit
+                            }
+                        }
+                        if ((k4TapAction == GestureAction.TOGGLE_ASCII && k4Icon != null || isEarthDefaultTap) && k4LongPressLabels == null) {
+                            LanguageKeyButton(
+                                icon = k4Icon ?: rememberVectorPainter(Icons.Default.Language),
+                                onClick = k4OnClick,
+                                backgroundColor = specialKeyBackgroundColor,
+                                iconColor = specialKeyTextColor,
+                                modifier = Modifier.weight(slotWeight),
+                                onPress = { onKeyPressDown?.invoke(k4TapValue) },
+                                onRelease = { onKeyRelease?.invoke(k4TapValue) },
+                                swipeText = k4SwipeUpLabel.takeIf { it.isNotEmpty() },
+                                swipeDownText = k4SwipeDownBubbleText,
+                                swipeDownKeyLabel = if (k4SwipeDownDisplay != DisplayMode.BUBBLE) k4SwipeDownLabel else null,
+                                onSwipe = k4OnSwipe,
+                                onSwipeDown = k4OnSwipeDown,
+                                onSwipeStateChange = { state, bounds -> processSwipeState(state, bounds) },
+                                shadowEnabled = shadowEnabled,
+                                shadowElevation = shadowElevation,
+                                shadowShapeRadius = shadowShapeRadius,
+                            )
+                        } else {
+                            LanguageKeyButton(
+                                layoutMode = KeysConfigHelper.getButtonLayout(isAsciiMode),
+                                text = k4TapLabel,
+                                onClick = k4OnClick,
+                                backgroundColor = specialKeyBackgroundColor,
+                                textColor = specialKeyTextColor,
+                                modifier = Modifier.weight(slotWeight),
+                                icon = k4Icon,
+                                swipeText = k4SwipeUpLabel.takeIf { it.isNotEmpty() },
+                                swipeDownText = k4SwipeDownBubbleText,
+                                swipeDownKeyLabel = if ((k4SwipeDownDisplay == DisplayMode.KEY || k4SwipeDownDisplay == DisplayMode.BOTH)) k4SwipeDownLabel else null,
+                                onSwipe = k4OnSwipe,
+                                onSwipeDown = k4OnSwipeDown,
+                                onSwipeStateChange = { state, bounds ->
+                                    processSwipeState(state, bounds)
+                                },
+                                onPress = { onKeyPressDown?.invoke(k4TapValue) },
+                                onRelease = { onKeyRelease?.invoke(k4TapValue) },
+                                onLongPressSelect = k4OnLongPressSelect,
+                                longPressItems = k4LongPressLabels,
+                                shadowEnabled = shadowEnabled,
+                                shadowElevation = shadowElevation,
+                                shadowShapeRadius = shadowShapeRadius,
+                            )
+                        }
+                    }
+
                     // 第四行（控制行）
+                    // 12-13 他：26 键底排要和九键完全一致——键宽用同一套比例（总份 5.0），
+                    // 键缝和两端内缩也走同一套默认值（这一排以前单独把缝收窄一半，两套位置就对不齐了）。
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1258,19 +1400,24 @@ fun KeyboardLayout(
                         if (isVoiceMode && !isVoiceSticky) {
                             DummyKeyButton(
                                 backgroundColor = specialKeyBackgroundColor.copy(alpha = 0.5f),
-                                modifier = Modifier.weight(bottom.mode * 2)
+                                // 六键底排：左边三个键（符号 / 数字 / 🌐）均分后一起占位。
+                                modifier = Modifier.weight(if (sixKeyBottom) leadKeyWeight * 3 else bottom.mode * 2)
                             )
-                            if (commaOnLeft) DummyKeyButton(
+                            if (commaOnLeft && !sixKeyBottom) DummyKeyButton(
                                 backgroundColor = specialKeyBackgroundColor.copy(alpha = 0.5f),
                                 modifier = Modifier.weight(bottom.punctuation)
                             )
                         } else {
                             for (slot in com.kingzcheung.xime.keyboard.modeSlotOrder(numberRowPrefs.swapModeKeys)) {
+                                // 12-13 他：「数字键的大小一分为二，🌐 键移到此处」——数字键（slot 2）只占半格，
+                                // 右边那一半画地球键。六键底排时三个键（符号 / 数字 / 🌐）改成均分同宽。
                                 KeyboardModeKey(
                                     slot = slot, onKeyPress = onKeyPress,
                                     backgroundColor = specialKeyBackgroundColor,
                                     textColor = specialKeyTextColor,
-                                    modifier = Modifier.weight(bottom.mode),
+                                    modifier = Modifier.weight(
+                                        if (sixKeyBottom) leadKeyWeight
+                                        else if (slot == 2) bottom.mode / 2 else bottom.mode),
                                     onKeyPressDown = onKeyPressDown,
                                     shadowEnabled = shadowEnabled, shadowElevation = shadowElevation,
                                     shadowShapeRadius = shadowShapeRadius,
@@ -1279,8 +1426,11 @@ fun KeyboardLayout(
                                         onGestureAction(GestureAction.COMMAND, com.kingzcheung.xime.keyboard.CtrlShortcuts.command(letter))
                                     },
                                 )
+                                if (slot == 2) LanguageKeyCell(if (sixKeyBottom) leadKeyWeight else bottom.mode / 2)
                             }
 
+                            // 12-13 他：六个键的底排里，空格左边不再画标点键（宽度留给空格和回车）。
+                            if (!sixKeyBottom) {
                             if (leftPunctuation != null) PunctuationKey(leftPunctuation, "qwerty-punctuation-key", leftSplit, commaLongPress)
                             else if (commaOnLeft) {
                             // 逗号 — 从配置读取 "'"
@@ -1394,11 +1544,21 @@ fun KeyboardLayout(
                                 )
                             }
                             }
+                            }
                         }
 
                         // 分体时空格在中线处分成左右两块，两块都是完整的空格键。
-                        val spaceParts = if (splitKeyboard) SplitKeyboardGeometry.spaceSplit(bottom, bottomSpaceWeight,
-                            bottom.mode * 2f + if (commaOnLeft) bottom.punctuation else 0f).toList()
+                        val spaceParts = if (splitKeyboard) SplitKeyboardGeometry.spaceSplit(
+                            bottom,
+                            bottomSpaceWeight,
+                            // 六键底排：空格左边是三个均分的键（符号 / 数字 / 🌐）。
+                            if (sixKeyBottom) leadKeyWeight * 3
+                            else bottom.mode * 2f + if (commaOnLeft) bottom.punctuation else 0f,
+                            total = if (sixKeyBottom)
+                                leadKeyWeight * 3 + NineGridFrame.BOTTOM_SPACE +
+                                    NineGridFrame.BOTTOM_COMMA + NineGridFrame.BOTTOM_ENTER
+                            else bottom.total,
+                        ).toList()
                             else listOf(bottomSpaceWeight)
                         spaceParts.forEachIndexed { part, spaceWeight ->
                             if (part > 0) SplitGapSpacer(3, splitGapDp)
@@ -1421,7 +1581,7 @@ fun KeyboardLayout(
                             )
                         }
 
-                        if (rightPunctuation != null) {
+                        if (rightPunctuation != null && !sixKeyBottom) {
                             if (isVoiceMode && !isVoiceSticky) DummyKeyButton(
                                 backgroundColor = keyBackgroundColor.copy(alpha = 0.5f),
                                 modifier = Modifier.weight(bottom.punctuation)
@@ -1468,135 +1628,51 @@ fun KeyboardLayout(
                         }
 
                         // 中/英切换 + 回车（硬编码 + 配置驱动）
+                        // 12-13 他：🌐 挪到「数字」键分出来的一半里（画在上面两个模式键那块），
+                        // 原地球键这一格改成半宽的（，。）键：点击逗号、上滑句号；让出来的半格给回车。
                         if (isVoiceMode && !isVoiceSticky) {
                             DummyKeyButton(
                                 backgroundColor = keyBackgroundColor.copy(alpha = 0.5f),
-                                modifier = Modifier.weight(bottom.language)
+                                modifier = Modifier.weight(halfCellWeight)
                             )
                             DummyKeyButton(
                                 backgroundColor = specialKeyBackgroundColor.copy(alpha = 0.5f),
-                                modifier = Modifier.weight(bottom.enter)
+                                modifier = Modifier.weight(enterBottomWeight)
                             )
                         } else {
-                            // earth — 从配置读取
-                            val k4KeyGesture = KeysConfigHelper.getKeyGesture("earth", isAsciiMode)
-                            val k4TapAction = k4KeyGesture?.tap?.action
-                            // 无 tap 手势配置时回退地球键默认语义：地球图标 + 中英切换。
-                            // 否则键面空白（label=""/icon=null）且点击发出空键值——空键值在
-                            // 中文模式会触发 ImeKeyRouter lowercase()[0] 越界崩溃（2026-09-14 实证）。
-                            val isEarthDefaultTap = k4KeyGesture?.tap == null
-                            val k4TapValue = k4KeyGesture?.tap?.value?.takeIf { it.isNotEmpty() } ?: "ime_switch"
-                            val k4TapLabel = k4KeyGesture?.tap?.label?.takeIf { it.isNotEmpty() } ?: "中"
-                            val k4Icon: Painter? = k4KeyGesture?.tap?.icon?.takeIf { it.isNotEmpty() }?.let { iconName ->
-                                val iv = when (iconName) {
-                                    "language", "globe" -> Icons.Default.Language
-                                    else -> null
-                                }
-                                iv?.let { rememberVectorPainter(it) }
-                            } ?: if (isEarthDefaultTap) rememberVectorPainter(Icons.Default.Language) else null
-                            val k4SwipeUpRaw = k4KeyGesture?.swipeUp
-                            val k4SwipeUpLabel = if (isAsciiMode)
-                                (k4SwipeUpRaw?.value?.takeIf { it.isNotEmpty() } ?: "")
-                                else (k4SwipeUpRaw?.label?.takeIf { it.isNotEmpty() } ?: k4SwipeUpRaw?.value?.takeIf { it.isNotEmpty() } ?: "")
-                            val k4SwipeUpValue = k4SwipeUpRaw?.value?.takeIf { it.isNotEmpty() }
-                                ?: k4SwipeUpRaw?.label?.takeIf { it.isNotEmpty() }
-                            val k4SwipeUpAction = k4SwipeUpRaw?.action
-                            val k4SwipeDownRaw = k4KeyGesture?.swipeDown
-                            val k4SwipeDownLabel = k4SwipeDownRaw?.label?.takeIf { it.isNotEmpty() }
-                            val k4SwipeDownAction = k4SwipeDownRaw?.action
-                            val k4SwipeDownValue = k4SwipeDownRaw?.value
-                            val k4SwipeDownDisplay = k4SwipeDownRaw?.display ?: DisplayMode.BOTH
-                            val k4SwipeDownBubbleText = if (k4SwipeDownDisplay != DisplayMode.KEY) k4SwipeDownLabel else null
-                            val k4LongPressConfig = k4KeyGesture?.longPress
-                            val k4LongPressDisplay = k4LongPressConfig?.display ?: "key"
-                            val k4LongPressLabels = if (k4LongPressDisplay == "bubble") {
-                                k4LongPressConfig?.values?.map { it.label }?.filter { it.isNotEmpty() }
-                                    ?.ifEmpty { null }
-                            } else null
-                            val k4LongPressGestureMap = if (k4LongPressDisplay == "bubble") {
-                                k4LongPressConfig?.values?.associateBy { it.label }
-                            } else null
-                            val k4OnClick: () -> Unit = remember(k4TapAction, k4TapValue, onKeyPress, onGestureAction) {
-                                {
-                                    if (k4TapAction != null && k4TapAction != GestureAction.COMMIT) {
-                                        onGestureAction?.invoke(k4TapAction, k4TapValue)
-                                    } else {
-                                        onKeyPress(k4TapValue)
-                                    }
+                            // （，。）键：点一下逗号、上滑句号。全角/半角跟「空格旁的标点」同一套设置。
+                            val commaPeriod = spacePunctuationKeys(comma = true, period = true, punctuationFull,
+                                english = isAsciiMode || uiState.inputProfile.language.typesLettersDirectly,
+                                japanese = LocalKeyboardPunctuation.current?.japanese == true)
+                            val commaCell = commaPeriod.first
+                            val commaTail = commaPeriod.second
+                            if (sixKeyBottom && commaCell != null && commaTail != null) {
+                                CompositionLocalProvider(LocalKeyboardPunctuation provides null) {
+                                    SwipeableKeyButton(
+                                        layoutMode = KeysConfigHelper.getButtonLayout(isAsciiMode),
+                                        // 分词原来挂在空格左边那个逗号键的下滑上；那两个键去掉了，挪到这个（，。）键。
+                                        followSymbolSwipeDirection = !keyLabelPrefs.bottomPunctuationSwipeUp && !leftSplit,
+                                        keepSymbolSwipeOnLongPress = keyLabelPrefs.bottomPunctuationSwipeUp,
+                                        text = commaCell.primary,
+                                        onClick = { commitPunctuation(commaCell.primary) },
+                                        backgroundColor = keyBackgroundColor,
+                                        textColor = keyTextColor,
+                                        modifier = Modifier.weight(halfCellWeight).testTag("qwerty-comma-period-key"),
+                                        swipeText = commaTail.primary,
+                                        onSwipe = { commitPunctuation(commaTail.primary) },
+                                        swipeDownText = if (leftSplit) SYLLABLE_SEPARATOR else null,
+                                        swipeDownKeyLabel = if (leftSplit && swipeDownHintsEnabled) SYLLABLE_SEPARATOR else null,
+                                        onSwipeDown = if (leftSplit) ({ _: String -> onKeyPress(SYLLABLE_SEPARATOR) }) else null,
+                                        onSwipeStateChange = { state, bounds -> processSwipeState(state, bounds) },
+                                        onPress = { onKeyPressDown?.invoke(commaCell.primary) },
+                                        onRelease = { onKeyRelease?.invoke(commaCell.primary) },
+                                        shadowEnabled = shadowEnabled,
+                                        shadowElevation = shadowElevation,
+                                        shadowShapeRadius = shadowShapeRadius,
+                                    )
                                 }
                             }
-                            val k4OnSwipe: ((String) -> Unit)? = if (k4SwipeUpValue != null && k4SwipeUpAction != GestureAction.NONE) {
-                                remember(k4SwipeUpValue, onKeyPress) { { onKeyPress(k4SwipeUpValue) } }
-                            } else null
-                            val k4OnSwipeDown: ((String) -> Unit)? = if (k4SwipeDownAction != null && k4SwipeDownLabel != null) {
-                                remember(k4SwipeDownAction, k4SwipeDownValue, k4SwipeDownLabel, onKeyPress, onGestureAction, onCommitText) {
-                                    val label = k4SwipeDownLabel
-                                    { _: String ->
-                                        if (k4SwipeDownAction == GestureAction.COMMIT) {
-                                            (onCommitText ?: onKeyPress)(k4SwipeDownValue?.ifEmpty { label } ?: label)
-                                        } else {
-                                            onGestureAction.invoke(k4SwipeDownAction, k4SwipeDownValue?.ifEmpty { label } ?: label)
-                                        }
-                                        Unit
-                                    }
-                                }
-                            } else null
-                            val k4OnLongPressSelect: ((String) -> Unit)? = remember(k4LongPressGestureMap, onGestureAction, onCommitText, onKeyPress) {
-                                { selectedLabel: String ->
-                                    val gesture = k4LongPressGestureMap?.get(selectedLabel)
-                                    if (gesture != null && gesture.action != GestureAction.COMMIT) {
-                                        onGestureAction.invoke(gesture.action!!, gesture.value.ifEmpty { selectedLabel })
-                                    } else {
-                                        commitLongPressChoice(selectedLabel, onCommitText, onKeyPress)
-                                    }
-                                    Unit
-                                }
-                            }
-                            if ((k4TapAction == GestureAction.TOGGLE_ASCII && k4Icon != null || isEarthDefaultTap) && k4LongPressLabels == null) {
-                                LanguageKeyButton(
-                                    icon = k4Icon ?: rememberVectorPainter(Icons.Default.Language),
-                                    onClick = k4OnClick,
-                                    backgroundColor = specialKeyBackgroundColor,
-                                    iconColor = specialKeyTextColor,
-                                    modifier = Modifier.weight(bottom.language),
-                                    onPress = { onKeyPressDown?.invoke(k4TapValue) },
-                                    onRelease = { onKeyRelease?.invoke(k4TapValue) },
-                                    swipeText = k4SwipeUpLabel.takeIf { it.isNotEmpty() },
-                                    swipeDownText = k4SwipeDownBubbleText,
-                                    swipeDownKeyLabel = if (k4SwipeDownDisplay != DisplayMode.BUBBLE) k4SwipeDownLabel else null,
-                                    onSwipe = k4OnSwipe,
-                                    onSwipeDown = k4OnSwipeDown,
-                                    onSwipeStateChange = { state, bounds -> processSwipeState(state, bounds) },
-                                    shadowEnabled = shadowEnabled,
-                                    shadowElevation = shadowElevation,
-                                    shadowShapeRadius = shadowShapeRadius,
-                                )
-                            } else {
-                                LanguageKeyButton(
-                                    layoutMode = KeysConfigHelper.getButtonLayout(isAsciiMode),
-                                    text = k4TapLabel,
-                                    onClick = k4OnClick,
-                                    backgroundColor = specialKeyBackgroundColor,
-                                    textColor = specialKeyTextColor,
-                                    modifier = Modifier.weight(bottom.language),
-                                    icon = k4Icon,
-                                    swipeText = k4SwipeUpLabel.takeIf { it.isNotEmpty() },
-                                    swipeDownText = k4SwipeDownBubbleText,
-                                    swipeDownKeyLabel = if ((k4SwipeDownDisplay == DisplayMode.KEY || k4SwipeDownDisplay == DisplayMode.BOTH)) k4SwipeDownLabel else null,
-                                    onSwipe = k4OnSwipe,
-                                    onSwipeDown = k4OnSwipeDown,
-                                    onSwipeStateChange = { state, bounds ->
-                                        processSwipeState(state, bounds)
-                                    },
-                                    onPress = { onKeyPressDown?.invoke(k4TapValue) },
-                                    onRelease = { onKeyRelease?.invoke(k4TapValue) },
-                                    onLongPressSelect = k4OnLongPressSelect,
-                                    longPressItems = k4LongPressLabels,
-                                    shadowEnabled = shadowEnabled,
-                                    shadowElevation = shadowElevation,
-                                    shadowShapeRadius = shadowShapeRadius,
-                                )
-                            }
+
 
                             // 回车 — 硬编码。按住 !@# 时另一根手指点回车、或从 !@# 拖到回车上松手：Ctrl+回车，发送（用户 11-03）。
                             // 按住 Shift 点回车、或从 Shift 拖到回车上松手：Shift+回车，换行（用户 11-04）。
@@ -1625,7 +1701,7 @@ fun KeyboardLayout(
                                 },
                                 backgroundColor = specialKeyBackgroundColor,
                                 textColor = specialKeyTextColor,
-                                modifier = Modifier.weight(bottom.enter).testTag("qwerty-enter-key")
+                                modifier = Modifier.weight(enterBottomWeight).testTag("qwerty-enter-key")
                                     .onGloballyPositioned { enterBounds = dragSpace.bounds(it) },
                                 onPress = { onKeyPressDown?.invoke("enter") },
                                 onRelease = { onKeyRelease?.invoke("enter") },

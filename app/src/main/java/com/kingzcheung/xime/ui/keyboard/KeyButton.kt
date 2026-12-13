@@ -297,6 +297,8 @@ fun SwipeableKeyButton(
     icon: Painter? = null,
     /** 主图标基准尺寸，随键帽缩放；细小的图标（如箭头）可调大。 */
     iconSizeDp: Float = KeyboardKeyMetrics.FunctionIconSize.value,
+    /** 图标水平翻转画（12-13 他）：九键 0 键当 delete 用时，退格图标翻过来朝右，表示删右边。 */
+    mirrorIcon: Boolean = false,
     swipeText: String? = null,
     swipeDownText: String? = null,
     /** 下滑文本显示在按键上（气泡为空，用于 display:key） */
@@ -835,6 +837,8 @@ fun SwipeableKeyButton(
                                 .align(Alignment.TopStart)
                                 .padding(top = 2.dp, start = 4.dp)
                                 .size(compactIconSize)
+                                // 水平翻转只翻图标本身，文字/角标不受影响（12-13 他）。
+                                .then(if (mirrorIcon) Modifier.graphicsLayer { scaleX = -1f } else Modifier)
                         )
                     } else {
                         Text(
@@ -905,6 +909,7 @@ fun SwipeableKeyButton(
                         contentDescription = text,
                         tint = resolvedText,
                         modifier = Modifier.size(mainIconSize)
+                            .then(if (mirrorIcon) Modifier.graphicsLayer { scaleX = -1f } else Modifier)
                     )
                 } else {
                     val mainLabel = customLayoutLabel(customLayout, punctuationKeyLabel(text), glassLabelSurface ?: resolvedBackground, customAccent, textColor)

@@ -604,7 +604,7 @@ class KeyboardBottomEdgeRenderTest {
         save("floating-bottom-hit-areas", "float-host")
     }
 
-    /** 平板尺寸的悬浮键盘：保留原有底栏高度，短横条与底栏中心重合。 */
+    /** 平板尺寸的悬浮键盘：短横条在卡片顶上正中，底栏照样留着键区下面那圈底色。 */
     @Config(qualifiers = "sw800dp-w1280dp-h800dp-mdpi")
     @Test fun floatingDragIndicatorSitsMidwayBelowTheKeysOnTablet() {
         val app = rule.activity.application
@@ -634,20 +634,19 @@ class KeyboardBottomEdgeRenderTest {
         save("floating-drag-indicator-tablet", "float-host")
     }
 
-    /** The colored footer is a separate painted surface from the keyboard row above it. */
+    /** 12-13 他：悬浮键盘的拖动条改到卡片最上方正中；底下那圈底色还是铺在键区下面（不和键区背景叠）。 */
     private fun assertDragIndicatorCentered(id: String, expectedHeightDp: Int) {
         val footer = rule.onNodeWithTag("floating-footer", true).fetchSemanticsNode().boundsInWindow
         val indicator = rule.onNodeWithTag("floating-drag-indicator", true).fetchSemanticsNode().boundsInWindow
         val card = rule.onNodeWithTag("floating-keyboard-card", true).fetchSemanticsNode().boundsInWindow
         val hit = rule.onNodeWithTag("floating-drag-bar", true).fetchSemanticsNode().boundsInWindow
-        assertTrue("$id footer includes row clearance", footer.height >= with(rule.density) { expectedHeightDp.dp.toPx() })
         val keyTag = if (id == "t9_pinyin") "t9-enter-key" else "qwerty-enter-key"
         val key = rule.onNodeWithTag(keyTag, true).fetchSemanticsNode().boundsInWindow
-        assertTrue("$id lower key=$key painted footer=$footer", footer.top <= key.bottom && footer.top > key.center.y)
-        assertEquals("$id footer bottom", card.bottom, footer.bottom, 1f)
+        assertEquals("$id footer top", card.top, footer.top, 1f)
         assertEquals("$id indicator centre x", card.center.x, indicator.center.x, 1f)
         assertEquals("$id indicator centre y", footer.center.y, indicator.center.y, 1f)
-        assertTrue("$id drag starts below the last key", hit.top >= key.bottom - 1f && hit.top <= indicator.center.y)
+        assertEquals("$id drag bar top", card.top, hit.top, 1f)
+        assertTrue("$id drag bar stays above the keys", hit.bottom <= key.top + 1f)
         // 底色只铺键区下面那段，不和键区背景叠：玻璃时叠两层会多一条更亮的横条（11-19）。
         val paint = rule.onNodeWithTag("floating-footer-background", true).fetchSemanticsNode().boundsInWindow
         assertTrue("$id footer paint=$paint starts below the keys", paint.top >= key.bottom - 1f)

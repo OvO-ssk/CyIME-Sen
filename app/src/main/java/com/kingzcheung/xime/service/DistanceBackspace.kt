@@ -123,3 +123,56 @@ internal class DistanceBackspace private constructor(
         }
     }
 }
+
+/**
+ * delete 键上滑删掉的光标右侧文字（12-13 他）：下滑「撤回」时原样放回光标处。
+ * 只放回同一个输入框、删完之后没再改动的那一次。
+ */
+internal class ForwardClearUndo(
+    private val service: XimeInputMethodService,
+    private val ic: InputConnection,
+    private val session: Long,
+    private val target: InputTarget,
+    private val before: String,
+    private val removed: String,
+) : DeleteUndo {
+    override fun undo(): Boolean {
+        val state = service.uiState.value
+        if (state.inputSessionId != session || state.inputTarget != target) return false
+        if (service.editorConnection() !== ic) return false
+        return runCatching {
+            if (!ic.getSelectedText(0).isNullOrEmpty()) return@runCatching false
+            // 光标右边又出现了字：删完之后框里被改过，绝不再往里插。
+            if (!ic.getTextAfterCursor(1, 0).isNullOrEmpty()) return@runCatching false
+            if (before.isNotEmpty() && ic.getTextBeforeCursor(1, 0)?.toString() != before) return@runCatching false
+            ic.beginBatchEdit()
+            try {
+                // 放回原位（光标处）。放回后光标在这段字后面，内容一字不差。
+                ic.commitText(removed, 1)
+            } finally {
+                ic.endBatchEdit()
+            }
+            true
+        }.getOrDefault(false)
+    }
+}
+
+/**
+ * delete 键上滑（12-13 他）：把光标右边的字一次删掉，返回能放回这次删除的撤销对象。
+ * 没有可删的字、密码框、拿不到输入框时返回 null（什么都不动）。
+ */
+internal fun XimeInputMethodService.clearTextAfterCaret(limit: Int = 4096): DeleteUndo? {
+    if (isSecretEditor()) return null
+    val ic = editorConnection() ?: return null
+    val after = runCatching { ic.getTextAfterCursor(limit, 0)?.toString() }.getOrNull()
+    if (after.isNullOrEmpty()) return null
+    val before = runCatching { ic.getTextBeforeCursor(1, 0)?.toString() }.getOrNull().orEmpty()
+    val state = uiState.value
+    val deleted = runCatching {
+        ic.beginBatchEdit()
+        try { ic.deleteSurroundingText(0, after.length) } finally { ic.endBatchEdit() }
+        true
+    }.getOrDefault(false)
+    if (!deleted) return null
+    return ForwardClearUndo(this, ic, state.inputSessionId, state.inputTarget, before, after)
+}

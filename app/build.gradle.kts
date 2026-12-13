@@ -60,6 +60,13 @@ fun getGitHash(): String {
 // 破坏 F-Droid 可复现构建（不同环境构建时间不同导致产物不一致）。
 
 // 加载签名配置
+// 12-13 他：默认只出 arm64-v8a——其它架构的包装了没人用，白等编译时间还占盘。
+// 要全架构（发版/给朋友）时加 -PallAbis=true。
+val cyimeAbis: List<String> =
+    if (providers.gradleProperty("allAbis").orNull == "true")
+        listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+    else listOf("arm64-v8a")
+
 val keystorePropertiesFile = rootProject.file("app/keystore.properties")
 val keystoreProperties = Properties()
 if (keystorePropertiesFile.exists()) {
@@ -118,10 +125,8 @@ android {
         testInstrumentationRunner = if (providers.gradleProperty("uiRenderingOnly").orNull == "true")
             "com.kingzcheung.xime.ui.UiRenderingTestRunner" else "androidx.test.runner.AndroidJUnitRunner"
 
-        // NDK 配置
-        ndk {
-            abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
-        }
+        // NDK 配置：ABI 只由下面的 splits 决定（两边同时设 ABI 会冲突），
+        // 只出 arm64-v8a 时 CMake 也就只编这一个架构。
 
         // 构建信息
         buildConfigField("String", "GIT_HASH", "\"${getGitHash()}\"")
@@ -289,8 +294,9 @@ android {
         abi {
             isEnable = true
             reset()
-            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
-            isUniversalApk = true
+            include(*cyimeAbis.toTypedArray())
+            // 通用包（全 ABI 塞一起）也不用出：又是几十上百兆。
+            isUniversalApk = false
         }
     }
 }
