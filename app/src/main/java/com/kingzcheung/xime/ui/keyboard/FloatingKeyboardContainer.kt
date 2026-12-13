@@ -3,6 +3,7 @@ package com.kingzcheung.xime.ui.keyboard
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -61,6 +62,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.composed
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
@@ -120,6 +122,16 @@ internal fun filledSidesCardShape(touchesLeft: Boolean, touchesRight: Boolean, r
         bottomEnd = if (roundedBottom && touchesRight) FloatingKeyboardCardCorner else 0.dp,
         bottomStart = if (roundedBottom && touchesLeft) FloatingKeyboardCardCorner else 0.dp,
     )
+
+/** 「自动透明度」：悬浮键盘多久没有操作就把卡片淡下去（12-13 他说的三秒）。 */
+internal const val FLOATING_IDLE_DIM_MS = 3_000L
+
+/** 「自动透明度」淡下去、涨回来各用多久。 */
+internal const val FLOATING_IDLE_DIM_FADE_MS = 400
+
+/** 悬浮卡片顶上的拖动条：横条所在的抓取区长宽（12-13 他：拖动条改到键盘最上方）。 */
+internal const val FLOATING_TOP_DRAG_WIDTH_DP = 168f
+internal const val FLOATING_TOP_DRAG_HEIGHT_DP = 18f
 
 /** 键盘卡片顶部两角的圆角，由裁切卡片的容器提供；候选栏的描边按它画，才不会被卡片圆角切掉。 */
 internal val LocalKeyboardCardTopCorner = compositionLocalOf { FloatingKeyboardCardCorner }
@@ -563,6 +575,51 @@ internal fun FloatingKeyboardContainer(
         }
         // 正常态和调节态共用 TopStart 放置，不在确认时重新换坐标系。
         val context = LocalContext.current
+        // 12-13 他：悬浮键盘「自动透明度」——三秒没有操作就把卡片再淡下去一档（倍率乘在原透明度上），
+        // 碰一下立刻回到原来的透明度。设置见「键盘尺寸与位置」，只在悬浮时生效。
+        val autoDimPrefs = remember { SettingsPreferences.getPrefsPublic(context) }
+        var autoDimEnabled by remember { mutableStateOf(SettingsPreferences.isFloatingAutoOpacityEnabled(context)) }
+        var autoDimValue by remember { mutableFloatStateOf(SettingsPreferences.floatingAutoOpacity(context)) }
+        DisposableEffect(autoDimPrefs) {
+            val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                if (key == SettingsPreferences.KEY_FLOATING_AUTO_OPACITY ||
+                    key == SettingsPreferences.KEY_FLOATING_AUTO_OPACITY_ENABLED || key == null) {
+                    autoDimEnabled = SettingsPreferences.isFloatingAutoOpacityEnabled(context)
+                    autoDimValue = SettingsPreferences.floatingAutoOpacity(context)
+                }
+            }
+            autoDimPrefs.registerOnSharedPreferenceChangeListener(listener)
+            onDispose { autoDimPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
+        }
+        // 最后一次交互的时刻（普通数组，不是 State：每一下触摸都写状态会把整块键盘重组一遍）。
+        val lastTouchAt = remember { longArrayOf(0L) }
+        var dimmed by remember { mutableStateOf(false) }
+        val idleAlpha = animateFloatAsState(if (dimmed) autoDimValue else 1f,
+            animationSpec = tween(FLOATING_IDLE_DIM_FADE_MS), label = "floating-idle-opacity")
+        LaunchedEffect(isFloatingMode, autoDimEnabled) {
+            if (!isFloatingMode || !autoDimEnabled) {
+                dimmed = false
+                return@LaunchedEffect
+            }
+            lastTouchAt[0] = android.os.SystemClock.uptimeMillis()
+            // 只在这里轮询，状态只在「要不要变淡」翻转时写一次，动画期间不重组键盘。
+            while (true) {
+                val idle = android.os.SystemClock.uptimeMillis() - lastTouchAt[0] >= FLOATING_IDLE_DIM_MS
+                if (dimmed != idle) dimmed = idle
+                kotlinx.coroutines.delay(250)
+            }
+        }
+        // 有任何手指按下就算一次交互（Initial 阶段看得到，也不吃掉按键的手势）。
+        val idleTouchWatcher = if (isFloatingMode && autoDimEnabled) Modifier.pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    if (event.changes.any { it.changedToDownIgnoreConsumed() }) {
+                        lastTouchAt[0] = android.os.SystemClock.uptimeMillis()
+                    }
+                }
+            }
+        } else Modifier
         val heightFloorDp = rememberKeyboardHeightFloorDp()
         var holdPhase by remember { mutableStateOf(FloatingLockHoldPhase.Idle) }
         val lockSweep = rememberFloatingLockSweep(holdPhase, floatingLockHoldMs(geometryLocked) - FLOATING_HOLD_QUIET_MS)
@@ -615,10 +672,14 @@ internal fun FloatingKeyboardContainer(
                 .clip(FloatingKeyboardCardShape)
                 // 边框和长按进度画在透明度图层外面：键盘调得再透明，进度也看得清。
                 .floatingLockOutline(geometryLocked, lockSweep, highlightColor, lockNudge)
+                // 自动透明度：倍率在图层里读（延迟读，不重组键盘），三秒没操作时整卡淡下去。
+                .then(idleTouchWatcher)
                 .graphicsLayer {
-                    alpha = opacity.coerceIn(0.3f, 1f)
+                    val factor = idleAlpha.value
+                    val shown = (opacity * factor).coerceIn(0.15f, 1f)
+                    alpha = shown
                     // 只有半透明时才需要离屏合成；不透明时用 Auto，少一次全卡片离屏绘制。
-                    compositingStrategy = if (opacity < 1f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+                    compositingStrategy = if (shown < 1f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
                 }
                 .testTag("floating-keyboard-card")
         ) {
@@ -650,14 +711,27 @@ internal fun FloatingKeyboardContainer(
                 .height(footerDp.dp.coerceAtMost(cardTotalHeight))
                 .testTag("floating-footer-background")
                 .then(if (backgroundBleed.consumed) Modifier else Modifier.keyboardPanelBackground(backgroundColor)))
-            // 拖动区从最下一排的键帽下沿算起，小横条在这一段里居中；键帽下沿以下仍接按键触摸。
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .height((dragAreaHeight + capInset.floatValue.dp).coerceAtMost(cardTotalHeight))
-                .testTag("floating-footer"), contentAlignment = Alignment.Center) {
-                if (!hideDragBar) FloatingFooterIndicator(geometryLocked, dragIndicatorColor, footerDp.toFloat(), lockNudge)
+            // 12-13 他：「拖动条的位置改到键盘最上方」——悬浮时小横条画在卡片顶上正中（拖动条也挪过去），
+            // 固定键盘、调节预览时还是原来底部那一条。
+            if (isFloatingMode) {
+                // 顶部这条只占中间一小块宽：候选栏、拼音条的事照旧点得到，只有横条那一小段是拖动区。
+                Box(Modifier.align(Alignment.TopCenter).width(FLOATING_TOP_DRAG_WIDTH_DP.dp)
+                    .height(FLOATING_TOP_DRAG_HEIGHT_DP.dp)
+                    .testTag("floating-footer"), contentAlignment = Alignment.Center) {
+                    if (!hideDragBar) FloatingFooterIndicator(geometryLocked, dragIndicatorColor, FLOATING_TOP_DRAG_HEIGHT_DP, lockNudge)
+                }
+            } else {
+                // 拖动区从最下一排的键帽下沿算起，小横条在这一段里居中；键帽下沿以下仍接按键触摸。
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .height((dragAreaHeight + capInset.floatValue.dp).coerceAtMost(cardTotalHeight))
+                    .testTag("floating-footer"), contentAlignment = Alignment.Center) {
+                    if (!hideDragBar) FloatingFooterIndicator(geometryLocked, dragIndicatorColor, footerDp.toFloat(), lockNudge)
+                }
             }
             if (!hideDragBar && previewRect == null) DragBar(
-                modifier = Modifier.align(Alignment.BottomCenter).height(dragAreaHeight),
+                modifier = if (isFloatingMode) Modifier.align(Alignment.TopCenter).height(FLOATING_TOP_DRAG_HEIGHT_DP.dp)
+                    else Modifier.align(Alignment.BottomCenter).height(dragAreaHeight),
+                narrowWidth = if (isFloatingMode) FLOATING_TOP_DRAG_WIDTH_DP.dp else null,
                 geometryLocked = geometryLocked,
                 onHoldPhase = {
                     holdPhase = it
@@ -945,6 +1019,8 @@ private fun DragBar(
     onDragEnd: () -> Unit,
     onDragCancel: () -> Unit,
     onTap: () -> Unit = {},
+    /** 非空时不铺满整宽（悬浮卡片顶部那条只占中间一小块，别把候选栏整条吃掉）。 */
+    narrowWidth: androidx.compose.ui.unit.Dp? = null,
 ) {
     val currentOnDragStart by rememberUpdatedState(onDragStart)
     val currentOnTap by rememberUpdatedState(onTap)
@@ -954,7 +1030,7 @@ private fun DragBar(
     val currentOnLockedDrag by rememberUpdatedState(onLockedDrag)
     Box(
         modifier = modifier
-            .fillMaxWidth()
+            .then(if (narrowWidth != null) Modifier.width(narrowWidth) else Modifier.fillMaxWidth())
             .testTag("floating-drag-bar")
             // 长按锁定/解锁：锁没锁都在，同一个节点。
             .floatingFooterHold(geometryLocked, onHoldPhase, onToggle)

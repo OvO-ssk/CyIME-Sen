@@ -710,7 +710,7 @@ internal fun t9MergeZeroSubtitle(cornerSymbolInput: Boolean, reverseSymbolSwipe:
 /** 「空格上滑输入 0」的说明：去掉了 0 键时没有右边那个键，只说空格。 */
 internal fun t9SpaceUpZeroSubtitle(mergeZero: Boolean): String =
     if (mergeZero) "九键空格上滑打 0"
-    else "九键空格上滑打 0；0 键变成「→」，没有候选时点它移动光标"
+    else "九键空格上滑打 0；0 键变成［delete］键"
 
 /**
  * 笔画编码显示成 一丨丿丶乛（默认开，11-27 他定；关掉显示 h s p n z，11-18 贡献者偏向全用字母）。

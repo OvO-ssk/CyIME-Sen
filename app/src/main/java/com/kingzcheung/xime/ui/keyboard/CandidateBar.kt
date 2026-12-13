@@ -362,6 +362,9 @@ fun CandidateBar(
     var hidesOnRight by remember(preferences) {
         mutableStateOf(preferences.getBoolean(SettingsPreferences.KEY_CANDIDATE_RIGHT_HIDES, false))
     }
+    var mixedOnRight by remember(preferences) {
+        mutableStateOf(preferences.getBoolean(SettingsPreferences.KEY_CANDIDATE_RIGHT_MIXED, false))
+    }
     // 两端按钮按下时的底色。原来「候选栏按钮按压高亮」开着时更深一档；那个开关 11-24 去掉了（关着也亮，他说有没有都一样），
     // 存着的旧值不再读，大家都是原来的默认样子。
     val edgePressedFill = iconButtonContainer
@@ -382,6 +385,9 @@ fun CandidateBar(
             if (key == SettingsPreferences.KEY_CANDIDATE_RIGHT_HIDES || key == null) {
                 hidesOnRight = preferences.getBoolean(SettingsPreferences.KEY_CANDIDATE_RIGHT_HIDES, false)
             }
+            if (key == SettingsPreferences.KEY_CANDIDATE_RIGHT_MIXED || key == null) {
+                mixedOnRight = preferences.getBoolean(SettingsPreferences.KEY_CANDIDATE_RIGHT_MIXED, false)
+            }
         }
         preferences.registerOnSharedPreferenceChangeListener(listener)
         onDispose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
@@ -394,22 +400,26 @@ fun CandidateBar(
     // 两个开关分开管（11-24 用户反馈：关掉取消键后联想就没办法关了）：「显示 ‹ 取消键」管打字时左边的「‹」，
     // 「关联想用 ⊗」管联想时左边的 ⊗——取消键关着、⊗ 开着，联想时左边照样有 ⊗。两个都关时联想左边不放键（和以前一样）；
     // 取消键开着、⊗ 关着时联想左边仍是「‹」（和以前一样）。
+    // 右边那一格放什么（12-13 他加了「混合」）：
+    // 「右边一处关」= 左右滑展开开着且关闭键放右边：右边那一格只用来关，▾/▴ 不放（展开、收回只靠滑）。
+    // 「收键盘」（= 1.15.103，11-24 他：还有人要）：右边打字、联想、展开着都是收起键盘，左边「‹」照取消按钮开关。
+    // 「混合」（12-13 他）：打字时右边照旧 ▾ 展开，出联想时右边换成 × 关掉联想，左边不再放 ⊗。
+    val rightCloses = swipeExpand && closeOnRight
+    val rightHides = swipeExpand && hidesOnRight && !rightCloses
+    val rightMixed = mixedOnRight && !rightCloses && !rightHides
     // 展开页正在按笔画筛选（[strokeFilterLabel] 不空）时左边总有「‹」：点它清掉笔画。
     // 删字后的临时候选不吃退格，必须留一个出口。只影响这一排，不改普通候选的偏好。
     val recoveryCross = state is CandidateBarState.AssociationOnly && state.deletionRecovery && !showCancelButton
+    // 「混合」不看「关联想用 ⊗」：关联想已经在右边了，设置页里这一项也藏起来（同「经典」）。
+    val associationCross = associationCancelCross && !rightMixed
     val showCompositionCancel = state !is CandidateBarState.Idle && callbacks.onCancelInput != null &&
         (showCancelButton || strokeFilterLabel.isNotEmpty() || editCancelLabel.isNotEmpty() ||
-            (closesAssociation && (associationCancelCross || recoveryCross)))
-    // 开了「候选滑到头回弹展开」又选了「关闭键位置：右边」（11-22 他）：取消／关联想画成「×」放在右边收起键盘那一格，
-    // 左边不放；打字时点它取消、出联想时点它关联想、回到空闲后同一个位置是收起键盘。开关关着时和 1.15.101 一样。
-    // 「右边一处关」= 左右滑展开开着且关闭键放右边：右边那一格只用来关，▾/▴ 不放（展开、收回只靠滑）。
-    // 其余（「经典」，滑不滑都一样）右边照 1.15.101 放 ▾/▴（11-23 他选：左右滑单独做开关，经典也能滑）。
-    val rightCloses = swipeExpand && closeOnRight
-    // 「收键盘」（= 1.15.103，11-24 他：还有人要）：右边打字、联想、展开着都是收起键盘，左边「‹」照取消按钮开关，展开靠滑。
-    val rightHides = swipeExpand && hidesOnRight && !rightCloses
+            (closesAssociation && (associationCross || recoveryCross)))
     // 「经典」不看「显示 ‹ 取消键」「关联想用 ⊗」：那两个开关只管左边（11-23 设置改版，「经典」下不显示它们）。
-    val closeAtRight = rightCloses && state !is CandidateBarState.Idle && callbacks.onCancelInput != null
-    val cancelAtLeft = showCompositionCancel && !rightCloses
+    val closeAtRight = (rightCloses || rightMixed && closesAssociation) &&
+        state !is CandidateBarState.Idle && callbacks.onCancelInput != null
+    // 「混合」出联想时左边不放取消键：那一格的事已经挪到右边的 × 上了。
+    val cancelAtLeft = showCompositionCancel && !rightCloses && !(rightMixed && closesAssociation)
     // 「<」右边那 4dp：开了「候选滑到头回弹展开」、后面是候选行时算拉动区的一部分（11-21 平板上按在空白处拉不动）；
     // 开关关着时和 1.15.101 一样画在拉动区外面。
     val pullLeadingGap = if (swipeExpand && cancelAtLeft && autofillChips.isEmpty()) 4.dp else 0.dp
@@ -1062,23 +1072,24 @@ fun CandidateBar(
                     cornerRadius = edgeCorner,
                 )
             }
-            if (rightCloses || rightHides) {
-                if (closeAtRight) {
-                    // 和下面收起键盘、空闲时的收起键同一格：同一个位置先关候选／联想，再点就收起键盘。
-                    KeyboardToolbarButton({ callbacks.onCancelInput?.invoke() }, edgePressedFill,
-                        modifier = Modifier.testTag("candidate-close-right"), restingFill = edgeButtonFill,
-                        slotWidth = edgeSlot, cornerRadius = edgeCorner, continuousPill = true) {
-                        Icon(Icons.Default.Close, contentDescription = if (closesAssociation) "关闭联想" else "取消输入",
-                            tint = protectedVisuals.textColor, modifier = Modifier.size(22.dp * LocalCandidateSizeFactor.current))
-                    }
-                } else if (state !is CandidateBarState.Idle && !rightClearShown && callbacks.onHideKeyboard != null) {
-                    KeyboardToolbarButton(callbacks.onHideKeyboard, edgePressedFill,
-                        modifier = Modifier.testTag("candidate-hide"), restingFill = edgeButtonFill,
-                        slotWidth = edgeSlot, cornerRadius = edgeCorner, continuousPill = true) {
-                        Icon(if (isVoiceSticky) Icons.Default.KeyboardDoubleArrowDown else Icons.Default.KeyboardArrowDown,
-                            contentDescription = if (isVoiceSticky) "收起成悬浮条" else "收起键盘",
-                            tint = protectedVisuals.textColor, modifier = Modifier.size(24.dp * LocalCandidateSizeFactor.current))
-                    }
+            // 12-13 他加「混合」后这里改成两段判断：先看这一格要不要画 ×（经典、混合出联想），
+            // 再看「收键盘」的收起键，最后才是 ▾/▴ ——「混合」打字时走的就是最后这一段。
+            if (closeAtRight) {
+                // 和下面收起键盘、空闲时的收起键同一格：同一个位置先关候选／联想，再点就收起键盘。
+                KeyboardToolbarButton({ callbacks.onCancelInput?.invoke() }, edgePressedFill,
+                    modifier = Modifier.testTag("candidate-close-right"), restingFill = edgeButtonFill,
+                    slotWidth = edgeSlot, cornerRadius = edgeCorner, continuousPill = true) {
+                    Icon(Icons.Default.Close, contentDescription = if (closesAssociation) "关闭联想" else "取消输入",
+                        tint = protectedVisuals.textColor, modifier = Modifier.size(22.dp * LocalCandidateSizeFactor.current))
+                }
+            } else if ((rightCloses || rightHides) && state !is CandidateBarState.Idle && !rightClearShown &&
+                callbacks.onHideKeyboard != null) {
+                KeyboardToolbarButton(callbacks.onHideKeyboard, edgePressedFill,
+                    modifier = Modifier.testTag("candidate-hide"), restingFill = edgeButtonFill,
+                    slotWidth = edgeSlot, cornerRadius = edgeCorner, continuousPill = true) {
+                    Icon(if (isVoiceSticky) Icons.Default.KeyboardDoubleArrowDown else Icons.Default.KeyboardArrowDown,
+                        contentDescription = if (isVoiceSticky) "收起成悬浮条" else "收起键盘",
+                        tint = protectedVisuals.textColor, modifier = Modifier.size(24.dp * LocalCandidateSizeFactor.current))
                 }
             } else if (state !is CandidateBarState.Idle && (candidatePageExpanded || hasAnyMore || isGlidePreview)) {
                 val action = if (candidatePageExpanded) callbacks.onBack else callbacks.onShowMoreCandidates

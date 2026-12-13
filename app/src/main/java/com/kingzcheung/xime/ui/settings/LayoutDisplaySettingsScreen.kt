@@ -681,8 +681,10 @@ private fun LayoutDisplayPage(
                         .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         // 11-25 他：「顺序不对」——默认、经典在前，后加的「右侧收起」放最后。
+                        // 12-13 他加「混合」：打字时 ▾、联想时 ×，排在「经典」后面。
                         for (mode in listOf(com.kingzcheung.xime.settings.CandidateRightKey.EXPAND,
                             com.kingzcheung.xime.settings.CandidateRightKey.CLOSE,
+                            com.kingzcheung.xime.settings.CandidateRightKey.MIXED,
                             com.kingzcheung.xime.settings.CandidateRightKey.HIDE)) {
                             CandidateModeCard(mode, candidateRightKeyName(mode), rightKey == mode, onClick = {
                                 // 「收键盘」「经典」右边不放 ▾/▴，展开只能靠滑，所以一并打开左右滑；选回「默认」时恢复成原来的样子。
@@ -702,8 +704,9 @@ private fun LayoutDisplayPage(
                         swipeExpand = it
                         SettingsPreferences.setCandidateSwipeExpand(context, it)
                     // 锁住时说清是谁锁的，「」里点一下跳到上面那张卡并高亮（11-24 他：找不着在哪改、也跳不过去）。
-                    }, lockMessage = if (rightKey != com.kingzcheung.xime.settings.CandidateRightKey.EXPAND)
-                        "「${candidateRightKeyName(rightKey)}」仅支持滑动展开候选。请将「${candidateRightKeyName(rightKey)}」改为「默认」，再关闭此选项。" else null)
+                    }, lockMessage = if (rightKey == com.kingzcheung.xime.settings.CandidateRightKey.CLOSE ||
+                        rightKey == com.kingzcheung.xime.settings.CandidateRightKey.HIDE)
+                        "「${candidateRightKeyName(rightKey)}」仅支持滑动展开候选。请将「${candidateRightKeyName(rightKey)}」改为「默认」或「混合」，再关闭此选项。" else null)
                     if (swipeExpand) {
                         var pullThreshold by remember { mutableStateOf(SettingsPreferences.candidatePullThresholdDp(context)) }
                         val defaultPullDp = SettingsPreferences.DEFAULT_CANDIDATE_PULL_THRESHOLD_DP
@@ -748,27 +751,33 @@ private fun LayoutDisplayPage(
                         }, tag = "sentence-drag-edit-setting")
                     // 这两个只管左边的键；「经典」时取消在右边，不显示。两个各管各的（11-24 用户反馈：取消键关了联想就没法关）：
                     // 「显示 ‹ 取消键」只管打字时的「‹」，「关联想用 ⊗」开着时联想左边就是 ⊗，不看取消键开没开。存的键名不变。
+                    // 「混合」（12-13 他）：联想时右边是 ×，⊗ 用不上了，和「经典」一样把这一项藏起来；左边的「‹」照旧归上面那个开关。
+                    val mixedRightKey = rightKey == com.kingzcheung.xime.settings.CandidateRightKey.MIXED
                     if (!rightKeyCloses) {
                         var showCandidateCancel by remember {
                             mutableStateOf(SettingsPreferences.shouldShowCandidateCancelButton(context))
-                        }
-                        var associationCancelCross by remember {
-                            mutableStateOf(SettingsPreferences.isAssociationCancelCross(context))
                         }
                         CandidateSwitchRow("显示 ‹ 取消键", "", showCandidateCancel, {
                             showCandidateCancel = it
                             SettingsPreferences.setShowCandidateCancelButton(context, it)
                         }, tag = "candidate-cancel-setting")
-                        CandidateSwitchRow("关联想用 ⊗", "联想时在候选栏左侧显示 ⊗，点击可关闭联想。隐藏取消键时仍显示此按钮。", associationCancelCross, {
-                            associationCancelCross = it
-                            SettingsPreferences.setAssociationCancelCross(context, it)
-                        }, tag = "association-cancel-cross-setting")
+                        if (!mixedRightKey) {
+                            var associationCancelCross by remember {
+                                mutableStateOf(SettingsPreferences.isAssociationCancelCross(context))
+                            }
+                            CandidateSwitchRow("关联想用 ⊗", "联想时在候选栏左侧显示 ⊗，点击可关闭联想。隐藏取消键时仍显示此按钮。", associationCancelCross, {
+                                associationCancelCross = it
+                                SettingsPreferences.setAssociationCancelCross(context, it)
+                            }, tag = "association-cancel-cross-setting")
+                        }
                     }
                     Spacer(Modifier.height(4.dp))
                     // 「候选栏按钮按压高亮」去掉（11-24 他：关着按下去也亮，有没有都一样）。按下时照旧有默认的高亮。
                 })
                 // 效果图卡片下面那一行小字。选了「收键盘」「经典」时开关上已经写着为什么锁住，不再重复。
-                if (rightKey == com.kingzcheung.xime.settings.CandidateRightKey.EXPAND) {
+                // 「混合」右边也有 ▾，和「默认」一样提醒这句。
+                if (rightKey == com.kingzcheung.xime.settings.CandidateRightKey.EXPAND ||
+                    rightKey == com.kingzcheung.xime.settings.CandidateRightKey.MIXED) {
                     GlyphText("默认关闭。开启后仍保留右侧的 ▾ 按钮。", Modifier.padding(start = 4.dp, top = 8.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 }
@@ -1197,6 +1206,7 @@ internal fun candidateRightKeyName(mode: com.kingzcheung.xime.settings.Candidate
     com.kingzcheung.xime.settings.CandidateRightKey.EXPAND -> "默认"
     com.kingzcheung.xime.settings.CandidateRightKey.HIDE -> "右侧收起"
     com.kingzcheung.xime.settings.CandidateRightKey.CLOSE -> "经典"
+    com.kingzcheung.xime.settings.CandidateRightKey.MIXED -> "混合"
 }
 
 @Composable

@@ -56,8 +56,8 @@ class FloatingResizeGeometryTest {
             val area = rule.onNodeWithTag("floating-drag-bar", true).fetchSemanticsNode().boundsInRoot
             val card = rule.onNodeWithTag("floating-keyboard-card", true).fetchSemanticsNode().boundsInRoot
             assertEquals(area.center.y, before.center.y, 1f)
-            assertEquals(card.bottom, area.bottom, 1f)
-            assertTrue("bar must include the keyboard's bottom blank", area.height > (28 + 18) * .5f)
+            // 12-13 他：拖动条改到卡片最上方。
+            assertEquals(card.top, area.top, 1f)
             rule.runOnIdle { resizing = true }
             rule.onAllNodesWithTag("floating-drag-indicator", true).assertCountEquals(1)
             val during = indicator()

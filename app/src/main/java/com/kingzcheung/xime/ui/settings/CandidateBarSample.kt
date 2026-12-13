@@ -255,6 +255,7 @@ internal fun CandidateModeCard(
                 val tag = when (mode) {
                     com.kingzcheung.xime.settings.CandidateRightKey.EXPAND -> "适合三键导航"
                     com.kingzcheung.xime.settings.CandidateRightKey.CLOSE -> "适合全面屏手势"
+                    com.kingzcheung.xime.settings.CandidateRightKey.MIXED -> "打字展开、联想关闭"
                     com.kingzcheung.xime.settings.CandidateRightKey.HIDE -> "适合全面屏，随时收键盘"
                 }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -280,6 +281,13 @@ internal fun CandidateModeCard(
                     CandidateToolbarSample()
                     CandidateModeCaption("右边 ×", "关候选、关联想，同一处再点收键盘")
                     CandidateModeCaption("左右拉", "展开更多候选")
+                }
+                // 12-13 他加的「混合」：打字时和「默认」长得一样，出联想时右边换成 ×，左边不再有 ⊗。
+                com.kingzcheung.xime.settings.CandidateRightKey.MIXED -> {
+                    CandidateBarSample(Icons.AutoMirrored.Filled.KeyboardArrowLeft, Icons.Filled.KeyboardArrowDown)
+                    CandidateModeCaption("左边 ‹", "取消输入")
+                    CandidateModeCaption("右边 ▾", "打字时展开更多候选")
+                    CandidateModeCaption("右边 ×", "联想时关掉联想")
                 }
             }
         }

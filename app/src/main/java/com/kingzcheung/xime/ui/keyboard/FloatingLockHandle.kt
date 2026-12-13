@@ -328,7 +328,7 @@ internal fun Modifier.floatingFooterHold(
     val lockedNow by rememberUpdatedState(locked)
     return semantics {
         role = Role.Button
-        contentDescription = "悬浮键盘底部拖动条"
+        contentDescription = "悬浮键盘顶部拖动条"
         stateDescription = if (locked) "已锁定" else "可移动"
         onLongClick(label = if (locked) "解锁" else "锁定") { toggle(); true }
     }.pointerInput(Unit) {

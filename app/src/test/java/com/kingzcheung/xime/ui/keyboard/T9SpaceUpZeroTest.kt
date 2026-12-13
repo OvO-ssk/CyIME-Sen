@@ -30,7 +30,7 @@ import org.robolectric.annotation.Config
 /**
  * 九键「空格上滑输入 0」（用户 11-22，默认关）：
  * 关着时空格上滑什么都不做、0 键照旧点一下打 0；开了没在打字时空格上滑打 0，打字时不接；
- * 0 键一直是「→」，没有候选时点它光标右移、左滑左移。
+ * 0 键没有候选时是删除键（12-13 他：原来写「→」光标右移，改成 delete）。
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34], application = Application::class, qualifiers = "zh-rCN-w400dp-h800dp-xhdpi")
@@ -130,11 +130,12 @@ class T9SpaceUpZeroTest {
         assertTrue("打字时空格上滑不打 0：$keys", "0" !in keys)
     }
 
-    @Test fun zeroKeyIsArrowThatMovesCursorWhenIdle() {
+    /** 12-13 他：0 键原来是没有候选时点它光标右移，现在改成 delete 键。 */
+    @Test fun zeroKeyDeletesInsteadOfTypingZeroWhenIdle() {
         show(KeyboardInputPreferences(t9SpaceSwipeUpZero = true))
         tap("t9-zero-key")
         assertTrue("开了以后 0 键不再打 0：$keys", "0" !in keys)
-        assertEquals(listOf(1), moves)
+        assertTrue("不再当光标右移用：$moves", moves.isEmpty())
         rule.onNodeWithTag("t9-zero-key", true).performTouchInput {
             down(center)
             // 横滑门槛 50dp（SwipeableKeyButton）：拖 64dp 才算左滑，48dp 只是点按。
@@ -142,7 +143,7 @@ class T9SpaceUpZeroTest {
             up()
         }
         rule.waitForIdle()
-        assertEquals("左滑光标左移", listOf(1, -1), moves)
+        assertTrue("删除键不再左右滑移光标：$moves", moves.isEmpty())
     }
 
     /**

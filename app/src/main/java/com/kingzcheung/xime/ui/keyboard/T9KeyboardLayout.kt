@@ -837,9 +837,19 @@ private fun T9KeyboardContent(
                     slot = com.kingzcheung.xime.keyboard.modeSlotOrder(LocalKeyboardInputPreferences.current.swapModeKeys)[1],
                     onKeyPress = onKeyPress,
                     backgroundColor = specialKeyBackgroundColor, textColor = specialKeyTextColor,
-                    modifier = Modifier.weight(NineGridFrame.BOTTOM_MODE), onKeyPressDown = onKeyPressDown,
+                    // 12-13 他：「数字键的大小一分为二，🌐 键移到此处」——数字键只占半格，右半边画地球键。
+                    modifier = Modifier.weight(NineGridFrame.BOTTOM_MODE / 2), onKeyPressDown = onKeyPressDown,
                     shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
                     ctrlTargets = ctrlTargets, onCtrlShortcut = onCtrlShortcut,
+                )
+                // 地球键跟着数字键挪到这儿（12-13 他）；原来它那一格让给（，。）键。
+                LanguageKeyButton(
+                    icon = rememberVectorPainter(Icons.Default.Language),
+                    onClick = { onKeyPress("ime_switch") },
+                    backgroundColor = specialKeyBackgroundColor, iconColor = specialKeyTextColor,
+                    modifier = Modifier.weight(NineGridFrame.BOTTOM_MODE / 2),
+                    onPress = { onKeyPressDown?.invoke("ime_switch") },
+                    shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
                 )
                 // 「空格上滑输入 0」（11-22，默认关）：打字时不接（空格上滑照旧什么都不做），没在打字时（含出联想）上滑打 0。
                 val spaceUpZero = LocalKeyboardInputPreferences.current.t9SpaceSwipeUpZero
@@ -860,15 +870,30 @@ private fun T9KeyboardContent(
                     onKeyPress = onKeyPress, onKeyPressDown = onKeyPressDown,
                     onVoiceModeChange = callbacks.onVoiceModeChange,
                     backgroundColor = keyBackgroundColor, textColor = keyTextColor,
-                    modifier = Modifier.weight(NineGridFrame.BOTTOM_SPACE + if (foldHalf) NineGridFrame.BOTTOM_MODE else 0f),
+                    // 地球键让出来的半格给空格（26 键那边给的是回车，九键回车在右栏，接不过去）。
+                    modifier = Modifier.weight(NineGridFrame.BOTTOM_SPACE + NineGridFrame.BOTTOM_LANGUAGE / 2 +
+                        if (foldHalf) NineGridFrame.BOTTOM_MODE / 2 else 0f),
                     shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
                 )
-                LanguageKeyButton(
-                    icon = rememberVectorPainter(Icons.Default.Language),
-                    onClick = { onKeyPress("ime_switch") },
-                    backgroundColor = specialKeyBackgroundColor, iconColor = specialKeyTextColor,
-                    modifier = Modifier.weight(NineGridFrame.BOTTOM_LANGUAGE),
-                    onPress = { onKeyPressDown?.invoke("ime_switch") },
+                // （，。）键（12-13 他）：原来地球键那一格，半宽；点击逗号、上滑句号。
+                val punctuationFull = LocalKeyboardPunctuation.current?.full ?: !uiState.isAsciiMode
+                val commaPeriod = spacePunctuationKeys(comma = true, period = true, punctuationFull,
+                    english = uiState.isAsciiMode,
+                    japanese = LocalKeyboardPunctuation.current?.japanese == true)
+                val commaCell = commaPeriod.first
+                val commaTail = commaPeriod.second
+                if (commaCell != null && commaTail != null) SwipeableKeyButton(
+                    layoutMode = KeysConfigHelper.getButtonLayout(uiState.isAsciiMode),
+                    followSymbolSwipeDirection = true,
+                    text = commaCell.primary,
+                    onClick = { commitDirect(commaCell.primary) },
+                    backgroundColor = keyBackgroundColor,
+                    textColor = keyTextColor,
+                    modifier = Modifier.weight(NineGridFrame.BOTTOM_LANGUAGE / 2).testTag("t9-comma-period-key"),
+                    swipeText = commaTail.primary,
+                    onSwipe = { commitDirect(commaTail.primary) },
+                    onSwipeStateChange = { state, bounds -> onSwipeStateChange?.invoke(state, bounds) },
+                    onPress = { onKeyPressDown?.invoke(commaCell.primary) },
                     shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
                 )
             }
@@ -983,13 +1008,16 @@ private fun T9ActionColumn(
         // 读 revision 让词典加载完成后重组到这里。
         val glossHoldEnabled = nextCandidate && com.kingzcheung.xime.gloss.CandidateGlossary.revision
             .let { com.kingzcheung.xime.gloss.CandidateGlossary.isLoaded }
-        // 「空格上滑输入 0」开着时 0 在空格上滑，这个键一直是「→」（用户 11-22）：没有候选时点它光标右移、左右滑移光标。
-        val arrowOnly = LocalKeyboardInputPreferences.current.t9SpaceSwipeUpZero && !nextCandidate
-        val onCursorMove = LocalKeyboardInputActions.current.onCursorMove
+        // 「空格上滑输入 0」开着时 0 在空格上滑，这个键转成删除键（12-13 他：原来写的是「→」光标右移，改成 delete）。
+        val deleteOnly = LocalKeyboardInputPreferences.current.t9SpaceSwipeUpZero && !nextCandidate
         if (!mergeZero) NineKeyButton(
-            isTypingKey = !nextCandidate && !arrowOnly,
-            digit = "", letters = if (nextCandidate) "下一项" else if (arrowOnly) "光标右移" else "0",
-            icon = if (nextCandidate || arrowOnly) rememberVectorPainter(Icons.AutoMirrored.Filled.KeyboardArrowRight) else null,
+            isTypingKey = !nextCandidate && !deleteOnly,
+            digit = "", letters = if (nextCandidate) "下一项" else "",
+            icon = when {
+                nextCandidate -> rememberVectorPainter(Icons.AutoMirrored.Filled.KeyboardArrowRight)
+                deleteOnly -> rememberVectorPainter(Icons.AutoMirrored.Filled.Backspace)
+                else -> null
+            },
             // 箭头只占图标框中间一小块，按退格等功能图标的视觉高度放大（用户 10-24：太小看不清）。
             iconSizeDp = T9NextCandidateIconDp,
             onClick = {
@@ -997,7 +1025,7 @@ private fun T9ActionColumn(
                 else if (nextCandidate) {
                     callbacks.onDismissPreeditEditor?.invoke()
                     callbacks.onNextCandidate(candidateState.value)
-                } else if (arrowOnly) onCursorMove?.invoke(1)
+                } else if (deleteOnly) ctrlDelete()
                 else commitDirect("0")
             },
             backgroundColor = keyBackgroundColor, textColor = keyTextColor,
@@ -1010,11 +1038,11 @@ private fun T9ActionColumn(
             onSwipeLeft = if (nextCandidate) ({
                 callbacks.onDismissPreeditEditor?.invoke()
                 callbacks.onPreviousCandidate(candidateState.value)
-            }) else if (arrowOnly && onCursorMove != null) ({ onCursorMove(-1) }) else null,
+            }) else null,
             onSwipeRight = if (nextCandidate) ({
                 callbacks.onDismissPreeditEditor?.invoke()
                 callbacks.onNextCandidate(candidateState.value)
-            }) else if (arrowOnly && onCursorMove != null) ({ onCursorMove(1) }) else null,
+            }) else null,
             onPress = { onKeyPressDown?.invoke("0") },
             onSwipeStateChange = onSwipeStateChange, swipes = zeroSwipes(),
             shadowEnabled = shadowEnabled, shadowElevation = shadowElevation,

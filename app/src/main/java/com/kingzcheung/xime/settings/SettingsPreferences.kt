@@ -633,6 +633,8 @@ object SettingsPreferences {
     const val KEY_CANDIDATE_SWIPE_BEFORE_CLOSE = "candidate_swipe_expand_before_close"
     /** 「收键盘」（= 1.15.103，11-24 他：还有人要）：右边一直是收起键盘，左边「‹」取消，展开靠左右滑。默认关。 */
     const val KEY_CANDIDATE_RIGHT_HIDES = "candidate_right_hides"
+    /** 「混合」（12-13 他要的第四种）：打字时右边照旧 ▾ 展开，出联想时右边换成 × 关联想。默认关。 */
+    const val KEY_CANDIDATE_RIGHT_MIXED = "candidate_right_mixed"
     const val KEY_INPUT_TEXT_LOCATION = "input_text_location"
     const val KEY_SHOW_PREEDIT_PREVIEW = "show_preedit_preview"
     const val KEY_INLINE_PREEDIT_PREVIEW = "inline_preedit_preview"
@@ -844,9 +846,11 @@ object SettingsPreferences {
     fun setCandidateRightKeyCloses(context: Context, closes: Boolean) =
         setCandidateRightKey(context, if (closes) CandidateRightKey.CLOSE else CandidateRightKey.EXPAND)
 
-    /** 候选栏三种用法，见 [CandidateRightKey]。 */
+    /** 候选栏四种用法，见 [CandidateRightKey]。 */
     fun candidateRightKey(context: Context): CandidateRightKey {
         val prefs = getPrefs(context)
+        // 「混合」右边还留着 ▾，不靠左右滑，所以先认它，不受左右滑开关影响（12-13 他）。
+        if (prefs.getBoolean(KEY_CANDIDATE_RIGHT_MIXED, false)) return CandidateRightKey.MIXED
         if (!prefs.getBoolean(KEY_CANDIDATE_SWIPE_EXPAND, false)) return CandidateRightKey.EXPAND
         return when {
             prefs.getBoolean(KEY_CANDIDATE_CLOSE_ON_RIGHT, false) -> CandidateRightKey.CLOSE
@@ -857,7 +861,8 @@ object SettingsPreferences {
 
     /**
      * 选候选栏用法：「收键盘」「经典」右边不放 ▾/▴，只能靠滑展开，所以把「左右滑展开候选」打开，
-     * 并记下原来开没开（从「默认」离开时记），选回「默认」时恢复。存的键都是原来的，只多了 [KEY_CANDIDATE_RIGHT_HIDES]。
+     * 并记下原来开没开（从「默认」离开时记），选回「默认」时恢复。存的键都是原来的，只多了 [KEY_CANDIDATE_RIGHT_HIDES]、
+     * [KEY_CANDIDATE_RIGHT_MIXED]。「混合」右边照旧有 ▾，不动左右滑那个开关。
      */
     fun setCandidateRightKey(context: Context, mode: CandidateRightKey) {
         val prefs = getPrefs(context)
@@ -866,7 +871,8 @@ object SettingsPreferences {
         val edit = prefs.edit()
             .putBoolean(KEY_CANDIDATE_CLOSE_ON_RIGHT, mode == CandidateRightKey.CLOSE)
             .putBoolean(KEY_CANDIDATE_RIGHT_HIDES, mode == CandidateRightKey.HIDE)
-        if (mode != CandidateRightKey.EXPAND) {
+            .putBoolean(KEY_CANDIDATE_RIGHT_MIXED, mode == CandidateRightKey.MIXED)
+        if (mode == CandidateRightKey.CLOSE || mode == CandidateRightKey.HIDE) {
             if (leavingDefault) edit.putBoolean(KEY_CANDIDATE_SWIPE_BEFORE_CLOSE, swipe)
             edit.putBoolean(KEY_CANDIDATE_SWIPE_EXPAND, true)
         } else if (prefs.contains(KEY_CANDIDATE_SWIPE_BEFORE_CLOSE)) {
@@ -1884,6 +1890,27 @@ object SettingsPreferences {
         getPrefs(context).edit().putFloat(if (landscape) "keyboard_opacity_landscape" else KEY_KEYBOARD_OPACITY, opacity.coerceIn(0.3f, 1f)).apply()
     }
 
+    /** 「自动透明度」（12-13 他）：悬浮键盘三秒没有操作就再淡下去一档，碰一下立刻回来。默认关。 */
+    const val KEY_FLOATING_AUTO_OPACITY_ENABLED = "floating_auto_opacity_enabled"
+
+    /** 「自动透明度」淡到多少（乘在原来的透明度上），默认 60%，范围 20%–100%。 */
+    const val KEY_FLOATING_AUTO_OPACITY = "floating_auto_opacity"
+    const val DEFAULT_FLOATING_AUTO_OPACITY = 0.6f
+
+    fun isFloatingAutoOpacityEnabled(context: Context): Boolean =
+        getPrefs(context).getBoolean(KEY_FLOATING_AUTO_OPACITY_ENABLED, false)
+
+    fun setFloatingAutoOpacityEnabled(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_FLOATING_AUTO_OPACITY_ENABLED, enabled).apply()
+    }
+
+    fun floatingAutoOpacity(context: Context): Float =
+        getPrefs(context).getFloat(KEY_FLOATING_AUTO_OPACITY, DEFAULT_FLOATING_AUTO_OPACITY).coerceIn(0.2f, 1f)
+
+    fun setFloatingAutoOpacity(context: Context, value: Float) {
+        getPrefs(context).edit().putFloat(KEY_FLOATING_AUTO_OPACITY, value.coerceIn(0.2f, 1f)).apply()
+    }
+
     fun isFloatingMode(context: Context, isLandscape: Boolean = false): Boolean {
         val key = if (isLandscape) KEY_FLOATING_MODE_LANDSCAPE else KEY_FLOATING_MODE
         return getPrefs(context).getBoolean(key, false)
@@ -2112,11 +2139,12 @@ object SettingsPreferences {
 }
 
 /**
- * 候选栏右边那个键（设置「候选栏按钮」里的三张卡，11-24 他定）：
+ * 候选栏右边那个键（设置「候选栏按钮」里的四张卡，11-24 他定；「混合」12-13 他加）：
  * [EXPAND]「默认」= 1.15.101，右 ▾ 展开；[HIDE]「收键盘」= 1.15.103，右 ⌄ 一直收起键盘、左「‹」取消；
- * [CLOSE]「经典」= 右 × 先关候选／联想，同一处再点收起键盘。后两种展开候选靠左右滑。
+ * [CLOSE]「经典」= 右 × 先关候选／联想，同一处再点收起键盘；[MIXED]「混合」= 打字时右 ▾ 展开，出联想时右 × 关联想。
+ * 后三种的展开候选都能靠左右滑（「混合」还留着 ▾，滑不滑都能展开）。
  */
-enum class CandidateRightKey { EXPAND, HIDE, CLOSE }
+enum class CandidateRightKey { EXPAND, HIDE, CLOSE, MIXED }
 
 /** 候选上「学过的词」的标记（设置 › 智能预测 › 学习标记），见 [SettingsPreferences.learnedMarkStyle]。 */
 enum class LearnedMarkStyle(val id: String, val label: String) {
