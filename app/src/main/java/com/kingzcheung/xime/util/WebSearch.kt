@@ -36,4 +36,34 @@ object WebSearch {
         }
         Toast.makeText(context, "没有可用的浏览器", Toast.LENGTH_SHORT).show()
     }
+
+    /** 识别到的链接直接在浏览器打开：没有写协议的（www.xxx、b23.tv/xxx）补上 https。 */
+    fun openLink(context: Context, link: String) {
+        val raw = link.trim()
+        if (raw.isEmpty()) return
+        val url = if (raw.startsWith("http://", true) || raw.startsWith("https://", true)) raw else "https://$raw"
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            context.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(context, "没有可用的浏览器", Toast.LENGTH_SHORT).show()
+        } catch (_: SecurityException) {
+            Toast.makeText(context, "没有可用的浏览器", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** 识别到的号码跳到拨号界面并填好号码（只拨号盘，不直接呼出）。 */
+    fun dial(context: Context, number: String) {
+        val digits = number.trim()
+        if (digits.isEmpty()) return
+        val intent = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", digits, null))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            context.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(context, "没有可用的拨号应用", Toast.LENGTH_SHORT).show()
+        } catch (_: SecurityException) {
+            Toast.makeText(context, "没有可用的拨号应用", Toast.LENGTH_SHORT).show()
+        }
+    }
 }
