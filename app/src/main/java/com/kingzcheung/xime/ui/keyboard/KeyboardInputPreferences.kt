@@ -362,10 +362,17 @@ data class KeyboardInputPreferences(
     /** 固定键盘按键区左右两边不触发系统边缘手势（返回、侧边栏），默认关（11-20 荣耀用户：边缘手势吞掉贴边按键）。 */
     val edgeGestureExclusion: Boolean = false,
 ) {
+    /** 「字顶显示」（12-16 他，第三种编码显示）：拼音排在候选字正上方一小行。 */
+    internal val wordTopCode: Boolean get() = showPreeditPreview &&
+        com.kingzcheung.xime.service.TerminalEditor.inputTextLocation { inputTextLocation } ==
+            SettingsPreferences.INPUT_TEXT_WORD_TOP
     internal val showCodeInCandidateBar: Boolean get() = showPreeditPreview &&
-        com.kingzcheung.xime.service.TerminalEditor.inputTextLocation { inputTextLocation } == SettingsPreferences.INPUT_TEXT_CANDIDATE_BAR
-    /** 拼音贴在键盘边框上（圆角小签、贴边方块、顶上一行三种），不是浮着的气泡。 */
-    internal val preeditOnTopLine: Boolean get() = showCodeInCandidateBar && preeditStyle != SettingsPreferences.PREEDIT_STYLE_BUBBLE
+        com.kingzcheung.xime.service.TerminalEditor.inputTextLocation { inputTextLocation }.let {
+            it == SettingsPreferences.INPUT_TEXT_CANDIDATE_BAR || it == SettingsPreferences.INPUT_TEXT_WORD_TOP
+        }
+    /** 拼音贴在键盘边框上（圆角小签、贴边方块、顶上一行三种）、或字顶显示，不是浮着的气泡。 */
+    internal val preeditOnTopLine: Boolean get() = showCodeInCandidateBar &&
+        (wordTopCode || preeditStyle != SettingsPreferences.PREEDIT_STYLE_BUBBLE)
     /** 删除键实际是否「上滑清空、下滑撤回」：跟「反转上下滑方向」走，「删除键单独反向」打开再对调一次。 */
     val deleteSwipeReversed: Boolean get() = reverseSymbolSwipe != reverseDeleteSwipe
     /** 删除键上下滑清空、撤回的触发距离（dp）。 */

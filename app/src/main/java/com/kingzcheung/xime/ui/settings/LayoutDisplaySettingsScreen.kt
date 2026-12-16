@@ -385,14 +385,26 @@ private fun LayoutDisplayPage(
                                 },
                                 modifier = Modifier.weight(1f)
                             )
+                            CodeDisplayCard(
+                                title = "字顶显示",
+                                isSelected = inputTextLocation == SettingsPreferences.INPUT_TEXT_WORD_TOP,
+                                showCodeInInputBox = false,
+                                wordTop = true,
+                                onClick = {
+                                    inputTextLocation = SettingsPreferences.INPUT_TEXT_WORD_TOP
+                                    SettingsPreferences.setInputTextLocation(context, SettingsPreferences.INPUT_TEXT_WORD_TOP)
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
 
-                    if (inputTextLocation == SettingsPreferences.INPUT_TEXT_CANDIDATE_BAR) {
+                    if (inputTextLocation != SettingsPreferences.INPUT_TEXT_INPUT_BOX) {
                         var showPreview by remember { mutableStateOf(SettingsPreferences.showPreeditPreview(context)) }
                         SettingsToggleItem(Icons.TwoTone.DataObject, "显示拼音编辑栏", "打字时显示拼音，部分方案可点按修改",
                             showPreview, { showPreview = it; SettingsPreferences.setShowPreeditPreview(context, it) })
                         if (showPreview) {
+                        if (inputTextLocation == SettingsPreferences.INPUT_TEXT_CANDIDATE_BAR) {
                             // 拼音位置三选一（11-19）：默认照旧浮在键盘上方的气泡；「紧贴候选上方」是贴在键盘边框上的小签（11-20 他按微信那张图定的）；
                             // 「候选栏左侧」11-20 他要求去掉，存过的（含老开关「拼音放在键盘内」）按小签读。两张图例卡，和上面「编码显示」一个样（11-20「同样需要设置图例」）。
                             // 11-21 他：「总共是 4 种样式，每种都能调整位置，左中右」——四张样式卡（两行），下面三张靠哪边的卡。
@@ -477,7 +489,8 @@ private fun LayoutDisplayPage(
                                     )
                                 }
                             }
-                            // 拼音标调（用户 11-20「能不能在拼音上显示声调」）：只改气泡／小签里的显示，默认关。
+                        }
+                            // 拼音标调（用户 11-20「能不能在拼音上显示声调」）：只改气泡／小签／字顶里的显示，默认关。
                             var preeditTones by remember { mutableStateOf(SettingsPreferences.preeditTones(context)) }
                             SettingsToggleItem(Icons.TwoTone.RecordVoiceOver, "拼音显示声调",
                                 "按首选字标调，如 jiù'shì'zhè'yàng，只改显示",

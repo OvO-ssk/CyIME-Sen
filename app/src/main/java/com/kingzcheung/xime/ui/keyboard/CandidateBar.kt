@@ -588,7 +588,8 @@ fun CandidateBar(
     // 和候选栏同一块底（背景图、玻璃、描边都铺过去，上两角就是键盘卡片的圆角），整块键盘加高这一行，不挡翻译栏、候选和按键。
     // 只有主候选栏有这一行（键盘按 [LocalPreeditStripRow] 留出高度）；高度按真实 dp 算，候选栏放大时要除掉放大倍数。
     val stripRowHeight = LocalPreeditStripRow.current / LocalCandidateBarScale.current
-    val stripInRow = stripRowHeight > 0.dp && previewPrefs.preeditStyle == SettingsPreferences.PREEDIT_STYLE_STRIP
+    val wordTopMode = previewPrefs.wordTopCode
+    val stripInRow = stripRowHeight > 0.dp && (wordTopMode || previewPrefs.preeditStyle == SettingsPreferences.PREEDIT_STYLE_STRIP)
     // 中缝从候选行开始，避免居中的短拼音被整段挖掉，点击拼音也不能穿到宿主。
     // 只在这一行有字（拼音、点开的编辑条）时这样；没在打字时这一行是空的，跟着候选栏一起挖开，
     // 不然空闲时一条底色横跨中缝（#848）。行高照留，键盘不跳。
@@ -631,7 +632,10 @@ fun CandidateBar(
                 androidx.compose.runtime.CompositionLocalProvider(LocalPreeditToneText provides toneText) {
                     val (label, corrected) = preeditLineLabel(state, preeditText, protectedVisuals.textColor, protectedVisuals.accentColor)
                     PreeditStripRow(LocalPreeditToneText.current?.let { label.withSameLengthText(it) } ?: label,
-                        protectedVisuals.textColor, previewPrefs.preeditAlign, horizontalPadding + 8.dp, onEditPreedit, corrected)
+                        protectedVisuals.textColor,
+                        if (wordTopMode) SettingsPreferences.PREEDIT_ALIGN_LEFT else previewPrefs.preeditAlign,
+                        horizontalPadding + 8.dp, onEditPreedit, corrected,
+                        fontSizeSp = if (wordTopMode) PREEDIT_WORD_TOP_TEXT_SP else PREEDIT_TAB_TEXT_SP)
                 }
             }
         }
@@ -1629,12 +1633,20 @@ internal const val PREEDIT_TAB_TEXT_SP = 16f
 /** 「整行」时键盘加高的那一行有多高（dp，真实尺寸，不跟候选栏放大）。和小签同高，字 16sp，点得到。 */
 internal const val PREEDIT_STRIP_ROW_DP = 26
 
+/** 「字顶显示」（12-16 第三种编码显示）：拼音在候选字正上方一小行，字比整行小，不另加气泡。 */
+internal const val PREEDIT_WORD_TOP_ROW_DP = 18
+internal const val PREEDIT_WORD_TOP_TEXT_SP = 11f
+
 /**
- * 键盘给「整行」留的那一行（dp）；没选整行，或这时排不进键盘里（[available] 为 false：悬浮键盘转了角度改用气泡、
- * 手写全屏、实体键盘的小条、语音收起、调节尺寸中）时是 0。窗口高度（服务）和候选栏里画的那一行用同一个数。
+ * 键盘给「整行」或「字顶显示」留的那一行（dp）；没选整行／字顶，或这时排不进键盘里（[available] 为 false：
+ * 悬浮键盘转了角度改用气泡、手写全屏、实体键盘的小条、语音收起、调节尺寸中）时是 0。窗口高度（服务）和候选栏里画的那一行用同一个数。
  */
-internal fun preeditStripRowDp(prefs: KeyboardInputPreferences, available: Boolean): Int =
-    if (available && prefs.preeditOnTopLine && prefs.preeditStyle == SettingsPreferences.PREEDIT_STYLE_STRIP) PREEDIT_STRIP_ROW_DP else 0
+internal fun preeditStripRowDp(prefs: KeyboardInputPreferences, available: Boolean): Int = when {
+    !available -> 0
+    prefs.wordTopCode -> PREEDIT_WORD_TOP_ROW_DP
+    prefs.preeditOnTopLine && prefs.preeditStyle == SettingsPreferences.PREEDIT_STYLE_STRIP -> PREEDIT_STRIP_ROW_DP
+    else -> 0
+}
 
 /** 键盘留给「整行」拼音的高度（真实 dp）；只有键盘本身的主候选栏读到非 0，别处的候选栏照旧。 */
 internal val LocalPreeditStripRow = androidx.compose.runtime.staticCompositionLocalOf { 0.dp }
@@ -1655,11 +1667,12 @@ private fun preeditLineLabel(state: CandidateBarState, preeditText: String, text
  */
 @Composable
 private fun PreeditStripRow(text: androidx.compose.ui.text.AnnotatedString, textColor: Color, align: String,
-    horizontalInset: androidx.compose.ui.unit.Dp, onEdit: ((Int?) -> Unit)?, corrected: Boolean) {
+    horizontalInset: androidx.compose.ui.unit.Dp, onEdit: ((Int?) -> Unit)?, corrected: Boolean,
+    fontSizeSp: Float = PREEDIT_TAB_TEXT_SP) {
     val bounds = remember { mutableStateOf<IntRect?>(null) }
     val tap = remember { PreeditTapPoint() }
     val slop = with(LocalDensity.current) { PreeditTapSlop.toPx() }
-    val sizeSp = PREEDIT_TAB_TEXT_SP * LocalCandidateSizeFactor.current
+    val sizeSp = fontSizeSp * LocalCandidateSizeFactor.current
     val barScale = LocalCandidateBarScale.current
     val origin = LocalPreeditOrigin.current
     val edit: (() -> Unit)? = onEdit?.let { open -> {

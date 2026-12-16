@@ -718,6 +718,8 @@ object SettingsPreferences {
     const val KEY_WIDE_CANDIDATE_SPACING = "wide_candidate_spacing"
     const val INPUT_TEXT_INPUT_BOX = "input_box"
     const val INPUT_TEXT_CANDIDATE_BAR = "candidate_bar"
+    /** 编码显示第三种：拼音排在候选字正上方一小行（12-16 他，图里拼音在第一个候选上面）。 */
+    const val INPUT_TEXT_WORD_TOP = "word_top"
     const val DEFAULT_PAGE_SIZE = 20 // 手机候选栏每页候选词数；schema 里的 page_size 来自 PC 版（5），太短，默认用 20
 
     /**
