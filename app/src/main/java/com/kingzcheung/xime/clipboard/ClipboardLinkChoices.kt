@@ -98,6 +98,24 @@ internal object ClipboardLinkChoices {
             .distinct().take(MAX_NUMBERS).toList()
     }
 
+    /**
+     * 整段文字本身就是一个电话号码/长数字（12-16 他：只复制电话号时搜索按钮也要出二级菜单）。
+     * [numberChoices] 会把和原文完全相同的号码排除掉（提取项不重复原文），所以单独认一次整串。
+     */
+    fun standaloneNumber(text: String): String? {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return null
+        val rest = datePattern.replace(linkPattern.replace(trimmed, " "), " ").trim()
+        val match = numberPattern.matchEntire(rest) ?: return null
+        val value = match.value
+        val digits = value.count { it.isDigit() }
+        if (digits !in MIN_NUMBER_DIGITS..MAX_NUMBER_DIGITS) return null
+        return (if (value.startsWith('+')) "+" else "") + value.filter { it.isDigit() }
+    }
+
+    /** 搜索按钮用的号码识别：夹在文字里的用 [numberChoices]，整段就是号码时再认 [standaloneNumber]。 */
+    fun searchNumber(text: String): String? = numberChoices(text).firstOrNull() ?: standaloneNumber(text)
+
     private const val MIN_NUMBER_DIGITS = 7
     private const val MAX_NUMBER_DIGITS = 30
     private const val MAX_NUMBERS = 3

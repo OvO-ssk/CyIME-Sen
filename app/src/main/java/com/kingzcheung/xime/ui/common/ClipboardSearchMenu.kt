@@ -37,7 +37,7 @@ internal data class ClipboardSearchTargets(val link: String?, val phone: String?
 internal fun clipboardSearchTargets(text: String): ClipboardSearchTargets =
     ClipboardSearchTargets(
         link = ClipboardLinkChoices.firstLink(text),
-        phone = ClipboardLinkChoices.numberChoices(text).firstOrNull(),
+        phone = ClipboardLinkChoices.searchNumber(text),
     )
 
 /**

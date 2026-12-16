@@ -1021,17 +1021,11 @@ internal fun ClipboardBoardView(
                     val swipeEnabled = isText && !selecting && itemMenu == null && groupMenu == null &&
                         deleting == null && !itemExpanded
                     // 别的条目被拉出、这一条不能再滑时，自己收回去。
-                    // 另一条已经接管（正在滑或已被拉出）时直接归位，不再逐帧回弹：回位动画和接管条
-                    // 的手势/回弹同时跑时，120Hz 下偶尔会闪出还露在外面的置顶/分词/删除键（用户 12-16）。
-                    val otherSwipeActive = (swipingKey != null && swipingKey != card.key) ||
-                        (revealedKey != null && revealedKey != card.key)
-                    LaunchedEffect(swipeRevealed, swipeEnabled, otherSwipeActive) {
-                        if ((!swipeRevealed || !swipeEnabled) && swipeX != 0f) {
-                            if (otherSwipeActive) {
-                                settleJob[0]?.cancel(); settleJob[0] = null
-                                swipeX = 0f
-                            } else settleTo(0f)
-                        }
+                    // 照旧走 settleTo(0f) 的平滑归位动画（12-16 他：不要瞬间归位太生硬）。
+                    // 另一条开始滑时就把这条的 revealedKey 清掉，让它在手指滑新条的时候就平滑收回去，
+                    // 不再等新条松手后两条回弹动画一起跑（之前 120Hz 下这时会闪出三键）。
+                    LaunchedEffect(swipeRevealed, swipeEnabled) {
+                        if ((!swipeRevealed || !swipeEnabled) && swipeX != 0f) settleTo(0f)
                     }
                     androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides cardDensity) {
                     BoxWithConstraints(modifier) {
@@ -1147,7 +1141,8 @@ internal fun ClipboardBoardView(
                                 },
                                 onDraggingChange = {
                                     swipingKey = if (it) card.key else null
-                                    // 开始滑另一条：之前拉出的那条立刻归位（不留在旁边等松手）。
+                                    // 开始滑另一条：清掉前一条的 revealedKey，它的 LaunchedEffect 会平滑动画归位，
+                                    // 不瞬间跳回 0（12-16 他：保留归位动画），也不留在旁边等新条松手。
                                     if (it && revealedKey != null && revealedKey != card.key) revealedKey = null
                                 },
                                 onFavorite = { toggleFavorite(card.key, !favoriteNow); collapse() },
