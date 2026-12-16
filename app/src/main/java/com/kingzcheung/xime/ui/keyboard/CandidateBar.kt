@@ -647,15 +647,12 @@ fun CandidateBar(
         }
     }
     // 候选栏本身：照旧 44dp，内容在里面竖着居中；字顶显示的拼音叠在这 44dp 的顶部。
-    Box(
+    Box(modifier = Modifier.fillMaxWidth()) {
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (state is CandidateBarState.ClipboardDisplay) Modifier.heightIn(min = 44.dp)
                 else Modifier.height(44.dp))
-    ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
             // 剪贴板预览那一行不要栏内这 8dp（用户 12-14）：胶囊要和两端按键同一个左边距，
             // 这 8dp 留着胶囊就比键区窄一圈；正文自己的 14dp 起始留白在胶囊内部，不受影响。
             .padding(horizontal = if (state is CandidateBarState.ClipboardDisplay) 0.dp else horizontalPadding)
@@ -1128,8 +1125,7 @@ fun CandidateBar(
     }
         if (wordTopInline) {
             androidx.compose.runtime.CompositionLocalProvider(LocalPreeditToneText provides toneText) {
-                val wordTopText = wordTopPinyinText(preeditText, state)
-                val (label, corrected) = preeditLineLabel(state, wordTopText, protectedVisuals.textColor, protectedVisuals.accentColor)
+                val (label, corrected) = preeditLineLabel(state, preeditText, protectedVisuals.textColor, protectedVisuals.accentColor)
                 Box(Modifier.align(Alignment.TopStart).fillMaxWidth().height(PREEDIT_WORD_TOP_ROW_DP.dp)
                     .glassTextHalo(textSurface?.halo)) {
                     PreeditStripRow(LocalPreeditToneText.current?.let { label.withSameLengthText(it) } ?: label,
@@ -1659,14 +1655,6 @@ internal fun preeditStripRowDp(prefs: KeyboardInputPreferences, available: Boole
 
 /** 键盘留给「整行」拼音的高度（真实 dp）；只有键盘本身的主候选栏读到非 0，别处的候选栏照旧。 */
 internal val LocalPreeditStripRow = androidx.compose.runtime.staticCompositionLocalOf { 0.dp }
-
-/** 字顶显示只画拼音：服务层已经给了纯拼音（已选单字/词换成读音），旧状态没有这个字段时兜底清洗。 */
-private fun wordTopPinyinText(preeditText: String, state: CandidateBarState): String {
-    val shown = (state as? CandidateBarState.ChineseCandidates)?.pinyinPreeditText.orEmpty()
-    if (shown.isNotEmpty()) return shown
-    val input = (state as? CandidateBarState.ChineseCandidates)?.inputText.orEmpty()
-    return com.kingzcheung.xime.service.wordTopPinyinText(preeditText, input)
-}
 
 /** 小签、整行里显示的拼音：首选是纠错来的就显示纠正后的读音（改动的字母标红），否则是拼音（拖选的那段标出来）。第二个值：是不是纠错。 */
 @Composable
