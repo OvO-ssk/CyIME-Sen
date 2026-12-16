@@ -1783,7 +1783,7 @@ fun KeyboardView(
             val glossSwap = glossChinese &&
                 CandidateGlossary.swapHeld(shiftModeNow == com.kingzcheung.xime.viewmodel.ShiftMode.HELD)
             val candidateBarState = remember(
-                cs.candidates, cs.candidateComments, cs.inputText, cs.preeditText, cs.pinyinPreeditText, cs.isComposing,
+                cs.candidates, cs.candidateComments, cs.inputText, cs.preeditText, cs.isComposing,
                 cs.associationCandidates, cs.pendingEnglishText, cs.englishFirstCompletionPending, cs.isShowingRecentClipboard, cs.hasNextPage,
                 cs.calculatorCandidates, handwritingCandidates, handwritingComments, showHandwritingCandidates,
                 railExpanded, expandedDataMode, isHandwritingPage, cs.smsVerificationCode, cs.clipboardImage, cs.clipboardExtractedCount,
@@ -1830,7 +1830,7 @@ fun KeyboardView(
                     }
                     CandidateBarState.ChineseCandidates(
                         candidates = shownTexts, comments = shownComments,
-                        inputText = liveGlide.inputText, preeditText = liveGlide.preeditText, pinyinPreeditText = liveGlide.preeditText,
+                        inputText = liveGlide.inputText, preeditText = liveGlide.preeditText,
                         hasMore = liveGlide.hasNextPage,
                     )
                 } else if (cs.englishFirstCompletionPending && cs.pendingEnglishText.isNotEmpty() &&
@@ -1858,9 +1858,6 @@ fun KeyboardView(
                         inputText = cs.inputText,
                         // 辅助码只显示在拼音后面（“辅 ky·ˋ”），不进编码、不随回车上屏。
                         preeditText = cs.shownPreedit(state.inputProfile).let { shown ->
-                            if (cs.auxCodeLabel.isEmpty() || shown.isEmpty()) shown else shown + " " + cs.auxCodeLabel
-                        },
-                        pinyinPreeditText = cs.pinyinPreeditText.let { shown ->
                             if (cs.auxCodeLabel.isEmpty() || shown.isEmpty()) shown else shown + " " + cs.auxCodeLabel
                         },
                         isComposing = cs.isComposing,

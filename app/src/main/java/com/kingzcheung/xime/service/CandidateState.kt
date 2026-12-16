@@ -7,8 +7,6 @@ data class CandidateState(
     val candidateComments: List<String> = emptyList(),
     val inputText: String = "",
     val preeditText: String = "",
-    /** 「字顶显示」用的纯拼音（选了部分单字/词后 preeditText 会混入已选汉字，这里始终保留拼音）。 */
-    val pinyinPreeditText: String = "",
     val isComposing: Boolean = false,
     val hasNextPage: Boolean = false,
     val hasPrevPage: Boolean = false,
