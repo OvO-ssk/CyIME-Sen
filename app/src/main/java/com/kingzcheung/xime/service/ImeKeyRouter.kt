@@ -1694,10 +1694,13 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         if (key.isEmpty()) return
         val admission = service.inputReadiness.ticket() ?: return
         // 12-13 他：九键 0 键在「空格上滑输入 0」开着、又没有候选时就是删除键。要的是真删除——
-        // 删光标**右边**那个字（Del），不是退格；组合态里往右删没意义，照退格清编码。
+        // 删光标**右边**那个字（Del），不是退格；组合态（编码、预编辑、九键分段、待确认英文）里往右删没意义，
+        // 照退格清编码。12-16：UI 状态可能落后于引擎，候选栏还有内容时也按输入态处理，别落到宿主正文上。
         if (key == "delete_forward") {
             val cand = service.candidateState.value
-            if (cand.isComposing || cand.inputText.isNotEmpty()) handleDeleteKey()
+            val imeActive = cand.isComposing || cand.inputText.isNotEmpty() || cand.preeditText.isNotEmpty() ||
+                cand.pendingEnglishText.isNotEmpty() || service.t9PartialSegments.isNotEmpty()
+            if (imeActive) handleDeleteKey()
             else runCatching {
                 val ic = service.currentInputConnection ?: return
                 if (!ic.getSelectedText(0).isNullOrEmpty()) ic.commitText("", 1)

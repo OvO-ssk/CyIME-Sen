@@ -341,7 +341,9 @@ fun CodeDisplayCard(
     isSelected: Boolean,
     showCodeInInputBox: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** 「字顶显示」图例：拼音排在候选字正上方一小行，不在输入框里。 */
+    wordTop: Boolean = false
 ) {
     val primary = MaterialTheme.colorScheme.primary
     val onSurface = MaterialTheme.colorScheme.onSurface
@@ -427,12 +429,12 @@ fun CodeDisplayCard(
                                 verticalArrangement = Arrangement.Center,
                                 modifier = Modifier.padding(vertical = 0.dp)
                             ) {
-                                Row(modifier = Modifier.padding(vertical = 2.dp)) {
+                                Row(modifier = Modifier.padding(top = if (wordTop) 1.dp else 2.dp, bottom = if (wordTop) 0.dp else 2.dp)) {
                                     Text(
                                         "shu ru fa",
-                                        fontSize = 10.sp,
+                                        fontSize = if (wordTop) 8.sp else 10.sp,
                                         lineHeight = 1.sp,
-                                        color = onSurface.copy(alpha = 0.6f)
+                                        color = onSurface.copy(alpha = if (wordTop) 0.75f else 0.6f)
                                     )
                                 }
                                 Row(

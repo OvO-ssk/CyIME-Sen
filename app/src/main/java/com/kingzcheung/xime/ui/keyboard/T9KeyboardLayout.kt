@@ -1016,7 +1016,13 @@ private fun T9ActionColumn(
             onClick = {
                 if (deleteOnly) {
                     glossHoldUsed = false
-                    onKeyPress("delete_forward")
+                    // 12-16 他：拼写中候选栏有内容时，0 键当 delete 必须走九键自己的退格（控制器删码/撤回部分提交），
+                    // 不能发 delete_forward 走通用 Rime 退格：两条队列交叉会把九键状态弄乱（连点会误删/乱选）。
+                    // 只有空闲（没编码、没候选）时才是真 Del，删光标右边的字。
+                    val cs = candidateState.value
+                    val imeActive = cs.isComposing || cs.inputText.isNotEmpty() || cs.preeditText.isNotEmpty() ||
+                        cs.pendingEnglishText.isNotEmpty()
+                    if (imeActive) onDelete() else onKeyPress("delete_forward")
                 } else if (glossHoldUsed) glossHoldUsed = false
                 else if (nextCandidate) {
                     callbacks.onDismissPreeditEditor?.invoke()
