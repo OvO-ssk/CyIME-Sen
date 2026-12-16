@@ -157,6 +157,7 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
             filteredTexts to filteredComments
         }
         var displayText: String
+        var pinyinDisplayText = ""
         val displayCandidates: List<String>
         val displayComments: List<String>
         val isComposing: Boolean
@@ -181,6 +182,16 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
                 service.t9PartialSegments.map { it.text }, rawPreedit, inputText, t9FilteredTexts, t9FilteredComments
             )
             displayText = display.displayText
+            // 「字顶显示」只画拼音：已选的单字/词（t9PartialSegments）用它的读音顶上，不用汉字。
+            if (service.t9PartialSegments.isNotEmpty()) {
+                val partialPinyin = service.t9PartialSegments.joinToString("'") {
+                    it.pinyin.replace(" ", "").replace("'", "")
+                }
+                val remaining = rawPreedit.trim().trimStart('\'', ' ')
+                if (partialPinyin.isNotEmpty()) {
+                    pinyinDisplayText = if (remaining.isEmpty()) partialPinyin else "$partialPinyin'$remaining"
+                }
+            }
             // T9 插件候选按引擎锚点插入（transformForT9 已把插件输出顺序折叠为
             // anchorEngineIndex；编码命中→锚 0→第二候选位，内容命中→跟随对应候选；
             // 无锚点追加末尾）。引擎段 actions 用平行 index 引用（T9 点击走引擎分支，
@@ -243,6 +254,9 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
         }
 
         displayText = com.kingzcheung.xime.rime.editablePreeditText(displayText, service.uiState.value.currentSchemaId, isAsciiMode, inputText)
+        if (pinyinDisplayText.isEmpty()) {
+            pinyinDisplayText = if (isT9Schema) displayText else wordTopPinyinText(displayText, inputText)
+        }
         // 用户开始实际输入时，清除候选栏中残留的 inline suggestions
         if (displayText.isNotEmpty() || displayCandidates.isNotEmpty()) {
             service.dismissInlineSuggestions()
@@ -255,6 +269,7 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
             // T9 保持合成显示态同源；非 T9 仅显示层用 preedit 回显，inputText 保留原始键入串
             inputText = if (isT9Schema) displayText else inputText,
             preeditText = displayText,
+            pinyinPreeditText = pinyinDisplayText,
             candidates = displayCandidates,
             candidateComments = displayComments,
             learnedCandidates = candidatesWithComments.filter { it.learned }.mapTo(HashSet()) { it.text },
@@ -379,6 +394,7 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
             filteredTexts to filteredComments
         }
         var displayText: String
+        var pinyinDisplayText = ""
         val displayCandidates: List<String>
         val displayComments: List<String>
         val isComposing: Boolean
@@ -389,6 +405,15 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
                 service.t9PartialSegments.map { it.text }, rawPreedit, result.inputText, t9FilteredTexts, t9FilteredComments
             )
             displayText = display.displayText
+            if (service.t9PartialSegments.isNotEmpty()) {
+                val partialPinyin = service.t9PartialSegments.joinToString("'") {
+                    it.pinyin.replace(" ", "").replace("'", "")
+                }
+                val remaining = rawPreedit.trim().trimStart('\'', ' ')
+                if (partialPinyin.isNotEmpty()) {
+                    pinyinDisplayText = if (remaining.isEmpty()) partialPinyin else "$partialPinyin'$remaining"
+                }
+            }
             displayCandidates = display.displayCandidates
             displayComments = display.displayComments
             isComposing = display.isComposing
@@ -402,6 +427,9 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
         }
 
         displayText = com.kingzcheung.xime.rime.editablePreeditText(displayText, service.uiState.value.currentSchemaId, isAsciiMode, result.inputText)
+        if (pinyinDisplayText.isEmpty()) {
+            pinyinDisplayText = if (isT9Schema) displayText else wordTopPinyinText(displayText, result.inputText)
+        }
         // 用户开始实际输入时，清除候选栏中残留的 inline suggestions
         if (displayText.isNotEmpty() || displayCandidates.isNotEmpty()) {
             service.dismissInlineSuggestions()
@@ -412,6 +440,7 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
             engineRevision = result.engineRevision,
             inputText = if (isT9Schema) displayText else result.inputText,
             preeditText = displayText,
+            pinyinPreeditText = pinyinDisplayText,
             candidates = displayCandidates,
             candidateComments = displayComments,
             learnedCandidates = candidatesWithComments.filter { it.learned }.mapTo(HashSet()) { it.text },
@@ -783,4 +812,19 @@ internal class T9DigitPreeditLog(private val now: () -> Long = { android.os.Syst
         com.kingzcheung.xime.util.FileLogger.w("T9Display", "digit preedit: input_len=$inputLength " +
             "digits_left=$digits candidates=$candidates top_spelling_letters=$topSpellingLetters borrowed=$borrowed")
     }
+}
+
+
+/**
+ * 「字顶显示」的纯拼音：选了一部分单字/词后 preeditText 会混入已选汉字（如「你hao」），
+ * 这里把已选前缀换回原始键入的拼音字母，保留后面的音节分隔/读音。没有汉字时原样返回。
+ */
+internal fun wordTopPinyinText(preedit: String, rawInput: String): String {
+    val hasHan = preedit.any { it.code in 0x3400..0x9FFF }
+    if (!hasHan) return preedit
+    val remaining = preedit.filterNot { it.code in 0x3400..0x9FFF }.trim().trimStart('\'', ' ')
+    val remainingKeys = remaining.count { it.isLetter() || it == ';' || it == 'ü' || it == 'Ü' }
+    val rawKeys = rawInput.filterNot { it == '\'' || it.isWhitespace() }
+    val confirmed = if (remainingKeys in 1..rawKeys.length) rawKeys.dropLast(remainingKeys) else ""
+    return if (confirmed.isEmpty()) remaining else if (remaining.isEmpty()) confirmed else "$confirmed'$remaining"
 }

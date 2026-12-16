@@ -9,6 +9,8 @@ sealed interface CandidateBarState {
         val comments: List<String> = emptyList(),
         val inputText: String = "",
         val preeditText: String = "",
+        /** 「字顶显示」的纯拼音文本；空时退回 [preeditText] 清洗。 */
+        val pinyinPreeditText: String = "",
         val hasMore: Boolean = false,
         val associationCandidates: List<String> = emptyList(),
         val highlightIndex: Int = 0,
@@ -53,6 +55,7 @@ sealed interface CandidateBarState {
             candidateComments: List<String>,
             inputText: String,
             preeditText: String = "",
+            pinyinPreeditText: String = "",
             isComposing: Boolean,
             associationCandidates: List<String>,
             isShowingRecentClipboard: Boolean,
@@ -82,6 +85,7 @@ sealed interface CandidateBarState {
                         comments = candidateComments,
                         inputText = inputText,
                         preeditText = preeditText,
+                        pinyinPreeditText = pinyinPreeditText,
                         hasMore = hasCandidates && hasNextPage,
                         associationCandidates = associationCandidates,
                         highlightIndex = hardwareHighlightIndex ?: highlightIndex,
@@ -99,6 +103,7 @@ sealed interface CandidateBarState {
                         comments = candidateComments,
                         inputText = inputText,
                         preeditText = preeditText,
+                        pinyinPreeditText = pinyinPreeditText,
                         hasMore = hasCandidates && hasNextPage,
                         highlightIndex = hardwareHighlightIndex ?: highlightIndex,
                     )

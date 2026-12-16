@@ -586,6 +586,9 @@ fun CandidateBar(
     // 只有主候选栏有这一行（键盘按 [LocalPreeditStripRow] 留出高度）；高度按真实 dp 算，候选栏放大时要除掉放大倍数。
     val stripRowHeight = LocalPreeditStripRow.current / LocalCandidateBarScale.current
     val wordTopMode = previewPrefs.wordTopCode
+    // 字顶显示不另加一行键盘高度（12-16 他：总高度保持不变）：拼音画在 44dp 候选栏顶部，
+    // 候选行和右边 [ˇ] 跟着略微下移一点，贴近拼音又不把键盘撑高。
+    val wordTopInline = wordTopMode && pinyinTabMode && stripRowHeight <= 0.dp
     val stripInRow = stripRowHeight > 0.dp && (wordTopMode || previewPrefs.preeditStyle == SettingsPreferences.PREEDIT_STYLE_STRIP)
     // 中缝从候选行开始，避免居中的短拼音被整段挖掉，点击拼音也不能穿到宿主。
     // 只在这一行有字（拼音、点开的编辑条）时这样；没在打字时这一行是空的，跟着候选栏一起挖开，
@@ -637,12 +640,16 @@ fun CandidateBar(
             }
         }
     }
-    // 候选栏本身：照旧 44dp，内容在里面竖着居中。
-    Column(
+    // 候选栏本身：照旧 44dp，内容在里面竖着居中；字顶显示的拼音叠在这 44dp 的顶部。
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (state is CandidateBarState.ClipboardDisplay) Modifier.heightIn(min = 44.dp)
                 else Modifier.height(44.dp))
+    ) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
             .padding(horizontal = horizontalPadding)
             // 玻璃太薄时字和图标垫反色光晕，宿主是黑是白都看得清（用户 10-31 黑色背景截图）。
             .glassTextHalo(textSurface?.halo),
@@ -743,7 +750,8 @@ fun CandidateBar(
                 .onSizeChanged { toolbarRowWidth = with(rowDensity) { it.width.toDp() } }
                 // 工具栏和候选互换（开始打字、上屏回到空闲）时新内容快速淡入，和键盘换页同一套；
                 // 只淡这一行的图标和字，不淡栏底色，候选从第一帧起就能点。
-                .then(if (directEnglishInput) Modifier else Modifier.cySwapFadeIn(state is CandidateBarState.Idle)),
+                .then(if (directEnglishInput) Modifier else Modifier.cySwapFadeIn(state is CandidateBarState.Idle))
+                .offset(y = if (wordTopInline) PREEDIT_WORD_TOP_CONTENT_SHIFT_DP.dp else 0.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (cancelAtLeft && strokeFilterLabel.isNotEmpty()) {
@@ -1108,6 +1116,20 @@ fun CandidateBar(
                 }
             }
         }
+        }
+    }
+        if (wordTopInline) {
+            androidx.compose.runtime.CompositionLocalProvider(LocalPreeditToneText provides toneText) {
+                val wordTopText = wordTopPinyinText(preeditText, state)
+                val (label, corrected) = preeditLineLabel(state, wordTopText, protectedVisuals.textColor, protectedVisuals.accentColor)
+                Box(Modifier.align(Alignment.TopStart).fillMaxWidth().height(PREEDIT_WORD_TOP_ROW_DP.dp)
+                    .glassTextHalo(textSurface?.halo)) {
+                    PreeditStripRow(LocalPreeditToneText.current?.let { label.withSameLengthText(it) } ?: label,
+                        protectedVisuals.textColor, SettingsPreferences.PREEDIT_ALIGN_LEFT,
+                        horizontalPadding + 8.dp, onEditPreedit, corrected,
+                        fontSizeSp = PREEDIT_WORD_TOP_TEXT_SP)
+                }
+            }
         }
     }
     }
@@ -1607,8 +1629,10 @@ internal const val PREEDIT_TAB_TEXT_SP = 16f
 internal const val PREEDIT_STRIP_ROW_DP = 26
 
 /** 「字顶显示」（12-16 第三种编码显示）：拼音在候选字正上方一小行，字比整行小，不另加气泡。 */
-internal const val PREEDIT_WORD_TOP_ROW_DP = 18
+internal const val PREEDIT_WORD_TOP_ROW_DP = 14
 internal const val PREEDIT_WORD_TOP_TEXT_SP = 11f
+/** 字顶显示：候选行（文字和右边展开键）在 44dp 栏内整体下移一点，给顶部拼音让出位置。 */
+internal const val PREEDIT_WORD_TOP_CONTENT_SHIFT_DP = 3
 
 /**
  * 键盘给「整行」或「字顶显示」留的那一行（dp）；没选整行／字顶，或这时排不进键盘里（[available] 为 false：
@@ -1616,13 +1640,22 @@ internal const val PREEDIT_WORD_TOP_TEXT_SP = 11f
  */
 internal fun preeditStripRowDp(prefs: KeyboardInputPreferences, available: Boolean): Int = when {
     !available -> 0
-    prefs.wordTopCode -> PREEDIT_WORD_TOP_ROW_DP
+    // 字顶显示画在原有的 44dp 候选栏里面，键盘不再额外加高（12-16 他：总高度保持不变）。
+    prefs.wordTopCode -> 0
     prefs.preeditOnTopLine && prefs.preeditStyle == SettingsPreferences.PREEDIT_STYLE_STRIP -> PREEDIT_STRIP_ROW_DP
     else -> 0
 }
 
 /** 键盘留给「整行」拼音的高度（真实 dp）；只有键盘本身的主候选栏读到非 0，别处的候选栏照旧。 */
 internal val LocalPreeditStripRow = androidx.compose.runtime.staticCompositionLocalOf { 0.dp }
+
+/** 字顶显示只画拼音：服务层已经给了纯拼音（已选单字/词换成读音），旧状态没有这个字段时兜底清洗。 */
+private fun wordTopPinyinText(preeditText: String, state: CandidateBarState): String {
+    val shown = (state as? CandidateBarState.ChineseCandidates)?.pinyinPreeditText.orEmpty()
+    if (shown.isNotEmpty()) return shown
+    val input = (state as? CandidateBarState.ChineseCandidates)?.inputText.orEmpty()
+    return com.kingzcheung.xime.service.wordTopPinyinText(preeditText, input)
+}
 
 /** 小签、整行里显示的拼音：首选是纠错来的就显示纠正后的读音（改动的字母标红），否则是拼音（拖选的那段标出来）。第二个值：是不是纠错。 */
 @Composable
