@@ -80,6 +80,8 @@ private data class ClipboardMenuAnchor(val bounds: Rect = Rect.Zero, val occupie
 internal fun clipboardCardCorner(oneLine: Boolean): Dp = if (oneLine) 10.dp else 12.dp
 /** 右滑收藏露出的底色：星星黄，配深棕字，深浅主题下都清楚。 */
 private val ClipboardFavoriteYellow = Color(0xFFFFC107)
+/** 剪贴板条左滑露出三键后自动归位的时长（12-17 他：单独放慢这一项，不改键盘面板共用动画）。 */
+private const val CLIPBOARD_SWIPE_SETTLE_MS = 320
 
 // 左滑露出的三个快捷键底色：用户 12-06 指定色值（原色偏淡，蓝/橙/红都提了饱和度）。
 // 三个都带 FF 不透明前缀，压在文字条后面才不透出毛玻璃色。rgb/cmyk/hsv 对照见注释，改色只改这里。
@@ -1003,11 +1005,19 @@ internal fun ClipboardBoardView(
                     // 不会出现「收藏后再右滑变成又收藏一次、取消不掉」（用户 12-06）。
                     val favoriteNow by rememberUpdatedState(favorite)
                     val toggleFavorite by rememberUpdatedState(onToggleFavorite)
+                    // 自动归位（target == 0）单独用慢一点的缓动（12-17 他：滑别的条时前一条 180ms 弹回去像闪一下，
+                    // 这里单独放慢，不动键盘面板共用的动画）；拉出三键仍是原时长。
+                    // [CLIPBOARD_SWIPE_SETTLE_MS] 只影响这一处归位。
                     fun settleTo(target: Float) {
                         settleJob[0]?.cancel()
                         settleJob[0] = scope.launch {
+                            val spec = if (target == 0f)
+                                androidx.compose.animation.core.tween<Float>(
+                                    CLIPBOARD_SWIPE_SETTLE_MS,
+                                    easing = com.kingzcheung.xime.ui.theme.CyMotion.Standard)
+                            else keyboardPanelMotion(true)
                             androidx.compose.animation.core.animate(swipeX, target,
-                                animationSpec = keyboardPanelMotion(target != 0f)) { value, _ -> swipeX = value }
+                                animationSpec = spec) { value, _ -> swipeX = value }
                         }
                     }
                     fun collapse() {
