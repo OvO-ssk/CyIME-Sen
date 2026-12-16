@@ -358,44 +358,61 @@ private fun LayoutDisplayPage(
                             modifier = Modifier.padding(start = 16.dp, bottom = 12.dp)
                         )
 
-                        Row(
+                        // 三张图例卡排两列：前两张一行，字顶显示另起一行占左半（12-16 他：
+                        // 挤成三列会把前两张预览图压小）。宽度仍各占一半，和下面的样式卡两列对齐。
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(150.dp)
                                 .padding(horizontal = 16.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            CodeDisplayCard(
-                                title = "显示在输入框",
-                                isSelected = inputTextLocation == SettingsPreferences.INPUT_TEXT_INPUT_BOX,
-                                showCodeInInputBox = true,
-                                onClick = {
-                                    inputTextLocation = SettingsPreferences.INPUT_TEXT_INPUT_BOX
-                                    SettingsPreferences.setInputTextLocation(context, SettingsPreferences.INPUT_TEXT_INPUT_BOX)
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
-                            CodeDisplayCard(
-                                title = "显示在候选栏",
-                                isSelected = inputTextLocation == SettingsPreferences.INPUT_TEXT_CANDIDATE_BAR,
-                                showCodeInInputBox = false,
-                                onClick = {
-                                    inputTextLocation = SettingsPreferences.INPUT_TEXT_CANDIDATE_BAR
-                                    SettingsPreferences.setInputTextLocation(context, SettingsPreferences.INPUT_TEXT_CANDIDATE_BAR)
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
-                            CodeDisplayCard(
-                                title = "字顶显示",
-                                isSelected = inputTextLocation == SettingsPreferences.INPUT_TEXT_WORD_TOP,
-                                showCodeInInputBox = false,
-                                wordTop = true,
-                                onClick = {
-                                    inputTextLocation = SettingsPreferences.INPUT_TEXT_WORD_TOP
-                                    SettingsPreferences.setInputTextLocation(context, SettingsPreferences.INPUT_TEXT_WORD_TOP)
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(150.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                CodeDisplayCard(
+                                    title = "显示在输入框",
+                                    isSelected = inputTextLocation == SettingsPreferences.INPUT_TEXT_INPUT_BOX,
+                                    showCodeInInputBox = true,
+                                    onClick = {
+                                        inputTextLocation = SettingsPreferences.INPUT_TEXT_INPUT_BOX
+                                        SettingsPreferences.setInputTextLocation(context, SettingsPreferences.INPUT_TEXT_INPUT_BOX)
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                CodeDisplayCard(
+                                    title = "显示在候选栏",
+                                    isSelected = inputTextLocation == SettingsPreferences.INPUT_TEXT_CANDIDATE_BAR,
+                                    showCodeInInputBox = false,
+                                    onClick = {
+                                        inputTextLocation = SettingsPreferences.INPUT_TEXT_CANDIDATE_BAR
+                                        SettingsPreferences.setInputTextLocation(context, SettingsPreferences.INPUT_TEXT_CANDIDATE_BAR)
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(150.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                CodeDisplayCard(
+                                    title = "字顶显示",
+                                    isSelected = inputTextLocation == SettingsPreferences.INPUT_TEXT_WORD_TOP,
+                                    showCodeInInputBox = false,
+                                    wordTop = true,
+                                    onClick = {
+                                        inputTextLocation = SettingsPreferences.INPUT_TEXT_WORD_TOP
+                                        SettingsPreferences.setInputTextLocation(context, SettingsPreferences.INPUT_TEXT_WORD_TOP)
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                // 右半留空：第三张和上面两张一样半宽，不单独拉成整行大图。
+                                Spacer(Modifier.weight(1f))
+                            }
                         }
                     }
 

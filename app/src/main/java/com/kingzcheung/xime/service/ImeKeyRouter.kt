@@ -1697,11 +1697,10 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         // 删光标**右边**那个字（Del），不是退格；组合态（编码、预编辑、九键分段、待确认英文）里往右删没意义，
         // 照退格清编码。12-16：UI 状态可能落后于引擎，候选栏还有内容时也按输入态处理，别落到宿主正文上。
         if (key == "delete_forward") {
-            val cand = service.candidateState.value
-            val imeActive = cand.isComposing || cand.inputText.isNotEmpty() || cand.preeditText.isNotEmpty() ||
-                cand.pendingEnglishText.isNotEmpty() || service.t9PartialSegments.isNotEmpty()
-            if (imeActive) handleDeleteKey()
-            else runCatching {
+            // 12-16 他：delete 键在输入过程中也不能退化成退格键，始终反删（删光标右边）。
+            // 不管组合区/候选栏有没有内容，都不走 handleDeleteKey（那是清编码/退格）；
+            // 直接删宿主光标右侧的字（有选区先删选区）。没有右侧字时什么都不做。
+            runCatching {
                 val ic = service.currentInputConnection ?: return
                 if (!ic.getSelectedText(0).isNullOrEmpty()) ic.commitText("", 1)
                 else ic.deleteSurroundingText(0, 1)
