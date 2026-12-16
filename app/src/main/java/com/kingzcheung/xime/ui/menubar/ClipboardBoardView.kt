@@ -19,7 +19,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
@@ -57,7 +56,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -1044,64 +1046,16 @@ internal fun ClipboardBoardView(
                         // 补出这段行距，恰好贴上一条的分割线；每栏第一条上面没有线，不补（用户 12-10）。
                         val rowGapPx = with(density) { 6.dp.toPx() }
                         val topOutsetPx = if (compact && !firstRow) rowGapPx else 0f
-                        // 右滑收藏：星星黄的底只铺在卡片右移后空出来的那一块（跟着卡片边界走），
-                        // 高度和形状与卡片完全一致（多行卡片也不会高出/矮一截）；卡片本身是半透明的，
-                        // 底下整片铺黄会透出来（用户 12-06 截图）。提示文字一直靠左，卡片滑过来时被它的
-                        // 左边界裁掉，看着就是文字跟着卡片一起动。
-                        if (isText && !selecting) {
-                            Box(Modifier.matchParentSize()
-                                .clipOutsideCard(bandCornerPx, dividerPx, topOutsetPx, forward = true) { swipeX }
-                                .drawBehind {
-                                    // 往上多画 topOutset 那一截（紧凑布局贴到上一条的分割线），
-                                    // 底下让出分隔线。露出的部分本来就被裁成「这一格减卡片」，
-                                    // 卡片盖着的地方一点都看不到。
-                                    drawRect(ClipboardFavoriteYellow, Offset(0f, -topOutsetPx),
-                                        Size(size.width, (size.height - dividerPx + topOutsetPx).coerceAtLeast(0f)))
-                                }) {
-                                Row(Modifier.fillMaxSize().padding(start = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically) {
-                                    Text(if (favorite) "取消收藏" else "收藏", color = Color.White,
-                                        fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1,
-                                        softWrap = false)
-                                }
-                            }
-                        }
-                        // 左滑后露出的三项快捷键：和收藏黄底一样贴在文字条后面，只画卡片移开后露出的那一条。
-                        // 三块底色直接按三个等宽方块画，左边再多让出一个圆角宽度 —— 卡片是圆角的，直角切边
-                        // 接不上那道弧，接缝处会留一深色月牙（用户 12-10 红框）；多让出来的那一截被卡片
-                        // 自己盖住，只有圆角缺口那一点会露出来，正好把月牙填平。
-                        if (isText && !selecting) {
-                            val buttonWidthPx = revealWidthPx / 3f
-                            Box(Modifier.matchParentSize()
-                                .clipOutsideCard(bandCornerPx, dividerPx, topOutsetPx, forward = false) { swipeX }
-                                .drawBehind {
-                                    val top = -topOutsetPx
-                                    val height = (size.height - dividerPx + topOutsetPx).coerceAtLeast(0f)
-                                    // 三块色带按露出来的条带等分（和下面文字 Row 的三列同一几何），文字才居中；
-                                    // 第一块往左多画 cornerPx 垫在卡片后面，只为填平圆角缺口的月牙（12-10）。
-                                    val start = size.width - revealWidthPx
-                                    drawRect(ClipboardSwipePinColor, Offset(start - cornerPx, top),
-                                        Size(buttonWidthPx + cornerPx, height))
-                                    drawRect(ClipboardSwipeSplitColor, Offset(start + buttonWidthPx, top),
-                                        Size(buttonWidthPx, height))
-                                    drawRect(ClipboardSwipeDeleteColor, Offset(start + 2 * buttonWidthPx, top),
-                                        Size((size.width - start - 2 * buttonWidthPx).coerceAtLeast(0f), height))
-                                }) {
-                                Row(Modifier.align(Alignment.CenterEnd).width(revealWidth).fillMaxHeight()) {
-                                    @Composable
-                                    fun SwipeButton(label: String, onClick: () -> Unit) {
-                                        Box(Modifier.weight(1f).fillMaxHeight()
-                                            .clickable(role = Role.Button, onClickLabel = label) {
-                                                onClick(); collapse()
-                                            }, contentAlignment = Alignment.Center) {
-                                            Text(label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                                        }
-                                    }
-                                    SwipeButton("置顶") { pinAction() }
-                                    SwipeButton("分词") { splitAction() }
-                                    SwipeButton("删除") { deleteAction() }
-                                }
-                            }
+                        // 左滑三键、右滑收藏的底和三键文字都画进卡片自己那一个 drawWithContent（卡片平移也在那）：
+                        // 以前分成两个兄弟节点各自读 swipeX，前一条回位动画和另一条拖动叠加时，120Hz 下
+                        // 偶发一帧底色/按钮比卡片慢半拍，置顶/分词/删除键从卡片底下闪出来（用户 12-16）。
+                        // 同一节点同一次 read 同一个 x，绘制指令永远是同一帧的。
+                        val swipeLabelStyle = LocalTextStyle.current.merge(TextStyle(color = Color.White,
+                            fontSize = 14.sp, fontWeight = FontWeight.Medium))
+                        val swipeTextMeasurer = rememberTextMeasurer()
+                        val swipeLabels = remember(swipeTextMeasurer, swipeLabelStyle, favorite) {
+                            listOf("置顶", "分词", "删除", if (favorite) "取消收藏" else "收藏")
+                                .map { swipeTextMeasurer.measure(it, swipeLabelStyle, maxLines = 1, softWrap = false) }
                         }
                         val highlighted = chosen || keyboard?.active == true && card.key == focused
                         val liquid = com.kingzcheung.xime.ui.theme.LiquidGlass.surfacesOn()
@@ -1109,17 +1063,57 @@ internal fun ClipboardBoardView(
                             if (highlighted) colors.secondaryContainer else clipboardCardColor(),
                             colors.onSurface, LocalKeyboardInputPreferences.current.frostedGlass)
                         // 展开时外层这张就是文字框：底色/描边画在这里，里面的卡片只负责内容。
-                        // 位移只能写在绘制阶段的 canvas 平移里：旁边的黄底和三键是同一帧按 swipeX
-                        // 烘进绘制指令的，而 graphicsLayer 的 translationX 是图层属性，由渲染线程异步
-                        // 取值，经常比同一帧烘进去的黄底新一帧。两者错开，拖动时黄底边缘就每帧回跳
-                        // 二十几像素，看着就是抽搐（用户 12-06 视频抽帧确认：卡片内容一直在前进，
-                        // 只有黄条右边界 131→105→137→111 来回跳）。canvas 平移和它们同在一条指令里，
-                        // 不会再错帧；也不用 offset（那会每帧重新布局）。
+                        // 位移、露出的底色和三键文字全在这一个 drawWithContent 里按同一个 x 画：
+                        // 不用 graphicsLayer 的 translationX（渲染线程异步取值会和同帧烘进 canvas 的底色错开），
+                        // 也不拆成兄弟节点各读一次 swipeX（前一条回位和另一条拖动叠加时 120Hz 会闪出三键）。
+                        // 也不用 offset（那会每帧重新布局）。
                         Box(Modifier.fillMaxWidth()
                             .drawWithContent {
                                 val x = swipeX
-                                if (x == 0f) drawContent()
-                                else withTransform({ translate(left = x) }) { this@drawWithContent.drawContent() }
+                                if (x == 0f) {
+                                    drawContent()
+                                } else {
+                                    if (isText && !selecting) {
+                                        val top = -topOutsetPx
+                                        val bottom = (size.height - dividerPx).coerceAtLeast(top)
+                                        val cell = Path().apply {
+                                            addRoundRect(RoundRect(0f, top, size.width, bottom, bandCornerPx, bandCornerPx))
+                                        }
+                                        val movedCard = Path().apply {
+                                            addRoundRect(RoundRect(x, top, size.width + x, bottom, bandCornerPx, bandCornerPx))
+                                        }
+                                        val region = Path().apply { op(cell, movedCard, PathOperation.Difference) }
+                                        clipPath(region) {
+                                            val height = (bottom - top).coerceAtLeast(0f)
+                                            if (x > 0f) {
+                                                // 右滑收藏：星星黄只铺在卡片右移后空出来的那一块，文字靠左跟着卡片左边界裁。
+                                                drawRect(ClipboardFavoriteYellow, Offset(0f, top), Size(size.width, height))
+                                                val favoriteLabel = swipeLabels[3]
+                                                drawText(favoriteLabel, topLeft = Offset(12.dp.toPx(),
+                                                    (size.height - favoriteLabel.size.height) / 2f))
+                                            } else {
+                                                // 左滑露出的三项快捷键：三个等宽色带和文字列同一几何；第一块往左多画
+                                                // cornerPx 垫在卡片后面，填平圆角缺口露出的月牙（用户 12-10）。
+                                                val buttonWidthPx = revealWidthPx / 3f
+                                                val start = size.width - revealWidthPx
+                                                drawRect(ClipboardSwipePinColor, Offset(start - cornerPx, top),
+                                                    Size(buttonWidthPx + cornerPx, height))
+                                                drawRect(ClipboardSwipeSplitColor, Offset(start + buttonWidthPx, top),
+                                                    Size(buttonWidthPx, height))
+                                                drawRect(ClipboardSwipeDeleteColor, Offset(start + 2 * buttonWidthPx, top),
+                                                    Size((size.width - start - 2 * buttonWidthPx).coerceAtLeast(0f), height))
+                                                for (i in 0 until 3) {
+                                                    val layout = swipeLabels[i]
+                                                    val centerX = start + (i + 0.5f) * buttonWidthPx
+                                                    drawText(layout, topLeft = Offset(
+                                                        centerX - layout.size.width / 2f,
+                                                        (size.height - layout.size.height) / 2f))
+                                                }
+                                            }
+                                        }
+                                    }
+                                    withTransform({ translate(left = x) }) { this@drawWithContent.drawContent() }
+                                }
                             }
                             .then(if (compact) Modifier else Modifier.clip(shape).background(cardBackground)
                                 .then(if (!highlighted && liquid) Modifier.liquidGlassEdge(clipboardCardCorner(previewHeight == ClipboardPinnedRowHeight))
@@ -1673,38 +1667,6 @@ private fun CompactClipboardFilter(label: String, isSelected: Boolean, onClick: 
     }
 }
 
-/**
- * 左滑/右滑露出来的底色只画「卡片不在」的那一块：
- * 按当前的拖动位移，用「这一格的形状」减去「卡片自己的形状」。
- *
- * 原来是把整条色块按卡片的直角边缘切开（clipRect），卡片的圆角是往里收的弧线，
- * 直角切边接不上弧线，接缝处就留出一道深色月牙，看着像卡片被啃掉一个角（用户 12-10 红框）。
- * 这里把卡片整块挖掉，弧线外面的缺口一并被底色填上，接缝就严丝合缝。
- *
- * 注意必须用 Difference（「这一格」减「卡片」），不能用 EvenOdd 的异或：右滑时卡片被推到
- * 本格右边界之外，异或会把「只有卡片、没有这一格」的那部分也算成要画的区域，结果卡片
- * 右上、右下两个圆角被啃出的缺口反而被涂上一块黄色（用户 12-10 右滑右侧出黄底）。
- *
- * @param forward true 只画右滑（卡片右移、露左边）的那一侧，false 只画左滑露出的那一侧。
- * @param bottomInsetPx 这一格底部不属于卡片的部分（紧凑布局的分隔线），让出来不盖住。
- * @param topOutsetPx 往上多画多少（紧凑布局要把这 6dp 行距补上，才贴得到上一条的分割线）。
- */
-private fun Modifier.clipOutsideCard(
-    cornerPx: Float,
-    bottomInsetPx: Float,
-    topOutsetPx: Float = 0f,
-    forward: Boolean,
-    offset: () -> Float,
-): Modifier = drawWithContent {
-    val x = offset()
-    if (if (forward) x <= 0f else x >= 0f) return@drawWithContent
-    val top = -topOutsetPx
-    val bottom = (size.height - bottomInsetPx).coerceAtLeast(top)
-    val cell = Path().apply { addRoundRect(RoundRect(0f, top, size.width, bottom, cornerPx, cornerPx)) }
-    val card = Path().apply { addRoundRect(RoundRect(x, top, size.width + x, bottom, cornerPx, cornerPx)) }
-    val region = Path().apply { op(cell, card, PathOperation.Difference) }
-    clipPath(region) { this@drawWithContent.drawContent() }
-}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
