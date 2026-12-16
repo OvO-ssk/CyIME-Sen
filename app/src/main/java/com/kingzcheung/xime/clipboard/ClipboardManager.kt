@@ -466,17 +466,6 @@ class ClipboardManager private constructor(private val context: Context) {
         historyWindow.value = maxOf(HISTORY_PAGE, minOf(size, _unpinnedCount.value))
     }
 
-    /**
-     * 候选栏里「刚复制的内容」只提示一次（用户 12-07）：已经露过面的那条，下次弹出键盘不再重复冒出来。
-     * 记的是「露过面的最晚时间」，比它旧的一律不再提示；重新复制会带来更晚的时间，照旧提示。
-     */
-    internal var barAnnouncedAt: Long = 0L
-        private set
-
-    internal fun markBarAnnounced(items: List<ClipboardItem>) {
-        items.maxOfOrNull { it.timestamp }?.let { barAnnouncedAt = maxOf(barAnnouncedAt, it) }
-    }
-
     private val _room = MutableStateFlow(ClipboardRoom())
     /** Stored size against what this device can hold; full means new copies are not saved. */
     internal val room: StateFlow<ClipboardRoom> = _room.asStateFlow()
@@ -1132,13 +1121,13 @@ class ClipboardManager private constructor(private val context: Context) {
         } else null
     }
 
-    fun getRecentItems(seconds: Int = 30, includeCopied: Boolean = true, since: Long = 0L): List<ClipboardItem> {
+    fun getRecentItems(seconds: Int = 30, includeCopied: Boolean = true): List<ClipboardItem> {
         val now = System.currentTimeMillis()
         val cutoff = now - seconds * 1000L
         // 候选栏只展示未消费的最近剪贴板项（用户点选上屏后标记 consumed 不再显示）
-        // 上游 1.16.11 把验证码建议窗口做成可配置（codeSuggestionWindowMs）；本分支的 since 参数保留。
+        // 上游 1.16.11 把验证码建议窗口做成可配置（codeSuggestionWindowMs）。
         val sms = _verificationCode.value?.takeIf { smsCodeSuggested(it.timestamp, now, codeSuggestionWindowMs) }
-        return recentBarItems(sms, _clipboardItems.value, cutoff, includeCopied, since)
+        return recentBarItems(sms, _clipboardItems.value, cutoff, includeCopied)
     }
 
     /**

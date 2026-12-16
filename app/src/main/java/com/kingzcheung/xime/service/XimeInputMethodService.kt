@@ -4881,9 +4881,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             clipboardManager.refreshClipboard()
             // 「候选栏显示刚复制的内容」关掉时只剩验证码，图片也不冒出来。
             val showCopied = com.kingzcheung.xime.clipboard.clipboardShowsInCandidateBar(this)
-            // 露过面的那条不再重复提示（用户 12-07「只显示一次」）：只取比上次提示更晚的。
-            recentClipboardItemsState.value = clipboardManager.getRecentItems(30, includeCopied = showCopied,
-                since = clipboardManager.barAnnouncedAt)
+            recentClipboardItemsState.value = clipboardManager.getRecentItems(30, includeCopied = showCopied)
             val recentImage = clipboardManager.images.preview.value?.takeIf { showCopied && it.timestamp >= (recentClipboardItemsState.value.maxOfOrNull { item -> item.timestamp } ?: 0) }
             // 将最近剪切板内容显示在候选栏。没有可显示的就不标成「在显示剪贴板」：以前一律标上，
             // 回到输入框（微信退出聊天再进来）第一下退格只去收起这个看不见的剪贴板，不删字（用户 11-01）。
@@ -4896,8 +4894,6 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 isShowingRecentClipboard = recentClipboardItemsState.value.isNotEmpty() || recentImage != null
             )
             clipboardBarSeen = Triple(recentClipboardItemsState.value, recentImage, clipboardManager.verificationCode.value?.text)
-            // 这次已经露过了：下次弹键盘不再冒出来（用户 12-07「只显示一次」）。这条内容在剪贴板里照旧留着。
-            clipboardManager.markBarAnnounced(recentClipboardItemsState.value)
         } catch (e: Exception) {
             FileLogger.e(TAG, "Failed to get recent clipboard items", e)
         }
@@ -4921,10 +4917,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     private suspend fun collectClipboardSuggestions() {
         combine(clipboardManager.clipboardItems, clipboardManager.verificationCode, clipboardManager.images.preview) { _, _, _ -> Unit }.collect {
             val showCopied = com.kingzcheung.xime.clipboard.clipboardShowsInCandidateBar(this@XimeInputMethodService)
-            val all = clipboardManager.getRecentItems(30, includeCopied = showCopied)
-            // 又复制了一条：栏里换成新的那条，而不是把前面已经露过面的一起堆上来（用户 12-07「只显示一次」）。
-            val shownAt = recentClipboardItemsState.value.maxOfOrNull { it.timestamp } ?: 0L
-            val items = all.filter { it.timestamp > shownAt }.ifEmpty { all }
+            val items = clipboardManager.getRecentItems(30, includeCopied = showCopied)
             if (!canShowClipboardSuggestions(candidateState.value.isComposing,
                     candidateState.value.pendingEnglishText, inputCommands.hasPendingCommands)) return@collect
             val image = clipboardManager.images.preview.value?.takeIf { showCopied && it.timestamp >= (items.maxOfOrNull { item -> item.timestamp } ?: 0) }
@@ -4941,7 +4934,6 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             if (state.isShowingRecentClipboard && recentClipboardItemsState.value == items &&
                 state.clipboardImage == image && state.smsVerificationCode == clipboardManager.verificationCode.value?.text) return@collect
             recentClipboardItemsState.value = items
-            clipboardManager.markBarAnnounced(items)
             if (items.isNotEmpty() || image != null) {
                 // 清空Rime联想词等
                 rimeEngine.clearComposition()

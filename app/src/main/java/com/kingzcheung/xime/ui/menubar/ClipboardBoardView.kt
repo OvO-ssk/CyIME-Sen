@@ -37,6 +37,8 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import com.kingzcheung.xime.ui.common.ClipboardSearchMenu
+import com.kingzcheung.xime.ui.common.ClipboardSearchMenuState
 import com.kingzcheung.xime.ui.common.CompactActionMenu
 import com.kingzcheung.xime.ui.common.CompactActionMenuEntry
 import androidx.compose.ui.graphics.Color
@@ -66,7 +68,6 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.kingzcheung.xime.clipboard.*
 import com.kingzcheung.xime.ui.keyboard.*
-import com.kingzcheung.xime.util.WebSearch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -96,8 +97,6 @@ internal fun ConnectedClipboardBoard(
     onAddPinned: (() -> Unit)? = null, onEditText: ((Long, String, String) -> Unit)? = null,
     onRecognizeDocument: (() -> Unit)? = null,
     onOpenSearch: (() -> Unit)? = null,
-    /** 功能条2 的「搜索」：把这条的内容填进搜索框。 */
-    onSearchThisText: ((String) -> Unit)? = null,
     /** 功能条2 的「收藏」：存进常用语。 */
     onAddQuickSend: ((String, String) -> Unit)? = null,
     /** 功能条2 的「复制」：写回系统剪贴板（历史不新增，去重靠 ClipboardManager）。 */
@@ -244,8 +243,6 @@ internal fun ConnectedClipboardBoard(
         onSystemPaste = onSystemPaste, onShare = onImageShare, onPullRemote = onPullRemote, modifier = modifier,
         onAddPinned = onAddPinned, onEditText = onEditText, onDismissFailure = store::clearPasteFailure,
         onRecognizeDocument = onRecognizeDocument, onTranslateText = onTranslateText,
-        // 单条展开的「搜索」是去别的应用里搜（用户 12-06）；剪贴板自己的搜索框只留在主页下方。
-        onSearchThisText = { text -> WebSearch.launch(context, text) },
         onToggleFavorite = { key, add ->
             favoriteId?.let { id ->
                 groupStore.assign(setOf(key), if (add) id else null)
@@ -418,8 +415,6 @@ internal fun ClipboardBoardView(
     onRecognizeDocument: (() -> Unit)? = null,
     /** 长按菜单的「翻译」；null 不显示。密码记录没有这一项。 */
     onTranslateText: ((String) -> Unit)? = null,
-    /** 展开功能条2 的「搜索」：把这条内容填进剪贴板搜索框。 */
-    onSearchThisText: ((String) -> Unit)? = null,
     /** 右滑和功能条2 的「收藏」：加入/移出常用语分组。 */
     onToggleFavorite: (String, Boolean) -> Unit = { _, _ -> },
     /** 当前常用语分组 id；成员在这条记录上有黄星。 */
@@ -780,10 +775,6 @@ internal fun ClipboardBoardView(
                     add(ClipboardQuickAction(Icons.Default.Translate, "翻译", "clipboard-quick-translate",
                         configId = ClipboardQuickBarConfig.BAR2_TRANSLATE) { translate(text) })
                 }
-                onSearchThisText?.let { search ->
-                    add(ClipboardQuickAction(Icons.Default.Search, "搜索", "clipboard-quick-search",
-                        configId = ClipboardQuickBarConfig.BAR2_SEARCH_TEXT) { search(text) })
-                }
                 if (favoriteGroupId != null) {
                     add(ClipboardQuickAction(Icons.Default.Star, if (favorite) "取消收藏" else "收藏", "clipboard-quick-favorite",
                         configId = ClipboardQuickBarConfig.BAR2_FAVORITE) { onToggleFavorite(card.key, !favorite) })
@@ -984,6 +975,8 @@ internal fun ClipboardBoardView(
                     val favorite = favoriteGroupId != null && groups.members[card.key] == favoriteGroupId
                     val itemExpanded = isText && expandedKey == card.key && !selecting
                     val swipeRevealed = revealedKey == card.key
+                    val context = LocalContext.current
+                    val searchState = remember(card.key) { ClipboardSearchMenuState() }
                     // 左滑拉出三个快捷键：一块刚好放下三个 56dp 方块的宽度（用户 12-05 要求滑动距离短一些）。
                     val revealWidth = 168.dp
                     val revealWidthPx = with(density) { revealWidth.toPx() }
@@ -1028,8 +1021,17 @@ internal fun ClipboardBoardView(
                     val swipeEnabled = isText && !selecting && itemMenu == null && groupMenu == null &&
                         deleting == null && !itemExpanded
                     // 别的条目被拉出、这一条不能再滑时，自己收回去。
-                    LaunchedEffect(swipeRevealed, swipeEnabled) {
-                        if ((!swipeRevealed || !swipeEnabled) && swipeX != 0f) settleTo(0f)
+                    // 另一条已经接管（正在滑或已被拉出）时直接归位，不再逐帧回弹：回位动画和接管条
+                    // 的手势/回弹同时跑时，120Hz 下偶尔会闪出还露在外面的置顶/分词/删除键（用户 12-16）。
+                    val otherSwipeActive = (swipingKey != null && swipingKey != card.key) ||
+                        (revealedKey != null && revealedKey != card.key)
+                    LaunchedEffect(swipeRevealed, swipeEnabled, otherSwipeActive) {
+                        if ((!swipeRevealed || !swipeEnabled) && swipeX != 0f) {
+                            if (otherSwipeActive) {
+                                settleJob[0]?.cancel(); settleJob[0] = null
+                                swipeX = 0f
+                            } else settleTo(0f)
+                        }
                     }
                     androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides cardDensity) {
                     BoxWithConstraints(modifier) {
@@ -1081,12 +1083,15 @@ internal fun ClipboardBoardView(
                                 .drawBehind {
                                     val top = -topOutsetPx
                                     val height = (size.height - dividerPx + topOutsetPx).coerceAtLeast(0f)
-                                    val left = size.width - revealWidthPx - cornerPx
-                                    drawRect(ClipboardSwipePinColor, Offset(left, top), Size(buttonWidthPx, height))
-                                    drawRect(ClipboardSwipeSplitColor, Offset(left + buttonWidthPx, top),
+                                    // 三块色带按露出来的条带等分（和下面文字 Row 的三列同一几何），文字才居中；
+                                    // 第一块往左多画 cornerPx 垫在卡片后面，只为填平圆角缺口的月牙（12-10）。
+                                    val start = size.width - revealWidthPx
+                                    drawRect(ClipboardSwipePinColor, Offset(start - cornerPx, top),
+                                        Size(buttonWidthPx + cornerPx, height))
+                                    drawRect(ClipboardSwipeSplitColor, Offset(start + buttonWidthPx, top),
                                         Size(buttonWidthPx, height))
-                                    drawRect(ClipboardSwipeDeleteColor, Offset(left + 2 * buttonWidthPx, top),
-                                        Size((size.width - left - 2 * buttonWidthPx).coerceAtLeast(0f), height))
+                                    drawRect(ClipboardSwipeDeleteColor, Offset(start + 2 * buttonWidthPx, top),
+                                        Size((size.width - start - 2 * buttonWidthPx).coerceAtLeast(0f), height))
                                 }) {
                                 Row(Modifier.align(Alignment.CenterEnd).width(revealWidth).fillMaxHeight()) {
                                     @Composable
@@ -1140,7 +1145,11 @@ internal fun ClipboardBoardView(
                                     settleJob[0]?.cancel(); settleJob[0] = null
                                     swipeX = it
                                 },
-                                onDraggingChange = { swipingKey = if (it) card.key else null },
+                                onDraggingChange = {
+                                    swipingKey = if (it) card.key else null
+                                    // 开始滑另一条：之前拉出的那条立刻归位（不留在旁边等松手）。
+                                    if (it && revealedKey != null && revealedKey != card.key) revealedKey = null
+                                },
                                 onFavorite = { toggleFavorite(card.key, !favoriteNow); collapse() },
                                 onReveal = { reveal() },
                                 onCollapse = { collapse() },
@@ -1186,23 +1195,40 @@ internal fun ClipboardBoardView(
                                                 selected = if (chosen) selected - card.key else selected + card.key
                                             }
                                         })
+                                    // 搜索 + (ˇ)：搜索按钮常驻在展开键左侧（用户 12-16），点一下默认去浏览器搜，
+                                    // 识别到链接/号码时弹二级菜单（搜索 / 打开链接 / 拨号）。
                                     // (ˇ) 命中区：宽约一个半汉字，高等于一行文字，多行时在这块文字区垂直居中。
                                     if (isText && !selecting) {
                                         val toggleWidth = with(cardDensity) { 24.sp.toDp() }
                                         val toggleHeight = with(cardDensity) { 23.sp.toDp() }
-                                        Box(Modifier.align(Alignment.CenterEnd)
+                                        Row(Modifier.align(Alignment.CenterEnd)
                                             // 这里只在未多选时画；置顶的文字条此时锁在文字最左边，
                                             // 右边没有角标，不能再多让 28dp（用户 12-10：置顶时 (ˇ) 向左错位）。
-                                            .padding(end = 4.dp)
-                                            .width(toggleWidth).height(toggleHeight)
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .clickable(role = Role.Button, enabled = !swipeRevealed,
-                                                onClickLabel = if (itemExpanded) "收起操作" else "展开操作",
-                                                onClick = { expandedKey = if (itemExpanded) null else card.key })
-                                            .testTag("clipboard-actions-toggle:${card.key}"),
-                                            contentAlignment = Alignment.Center) {
-                                            Icon(if (itemExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                                                null, Modifier.size(with(cardDensity) { 18.sp.toDp() }), tint = colors.onSurfaceVariant)
+                                            .padding(end = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically) {
+                                            val searchText = (card as? ClipboardCard.Text)?.item?.text.orEmpty()
+                                            Box(Modifier.width(toggleWidth).height(toggleHeight)
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .clickable(role = Role.Button, enabled = !swipeRevealed,
+                                                    onClickLabel = "搜索",
+                                                    onClick = { searchState.onClick(context, searchText) })
+                                                .testTag("clipboard-actions-search:${card.key}"),
+                                                contentAlignment = Alignment.Center) {
+                                                Icon(Icons.Default.Search, null,
+                                                    Modifier.size(with(cardDensity) { 18.sp.toDp() }),
+                                                    tint = colors.onSurfaceVariant)
+                                                ClipboardSearchMenu(searchState)
+                                            }
+                                            Box(Modifier.width(toggleWidth).height(toggleHeight)
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .clickable(role = Role.Button, enabled = !swipeRevealed,
+                                                    onClickLabel = if (itemExpanded) "收起操作" else "展开操作",
+                                                    onClick = { expandedKey = if (itemExpanded) null else card.key })
+                                                .testTag("clipboard-actions-toggle:${card.key}"),
+                                                contentAlignment = Alignment.Center) {
+                                                Icon(if (itemExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                                    null, Modifier.size(with(cardDensity) { 18.sp.toDp() }), tint = colors.onSurfaceVariant)
+                                            }
                                         }
                                     }
                                 }

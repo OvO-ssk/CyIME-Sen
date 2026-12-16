@@ -55,7 +55,6 @@ internal object ClipboardQuickBarConfig {
 
     const val BAR2_SPLIT = "split"
     const val BAR2_TRANSLATE = "translate"
-    const val BAR2_SEARCH_TEXT = "search_text"
     const val BAR2_FAVORITE = "favorite"
     const val BAR2_EDIT = "edit"
     const val BAR2_PIN = "pin"
@@ -88,7 +87,6 @@ internal object ClipboardQuickBarConfig {
         ClipboardBarAction(BAR1_CLOSE_BOARD, "关闭剪贴板", Icons.Default.Close, 1),
         ClipboardBarAction(BAR2_SPLIT, "分词", Icons.Default.ContentCut, 2),
         ClipboardBarAction(BAR2_TRANSLATE, "翻译", Icons.Default.Translate, 2),
-        ClipboardBarAction(BAR2_SEARCH_TEXT, "搜索", Icons.Default.Search, 2),
         ClipboardBarAction(BAR2_FAVORITE, "收藏", Icons.Default.Star, 2),
         ClipboardBarAction(BAR2_EDIT, "编辑", Icons.Default.Edit, 2),
         ClipboardBarAction(BAR2_PIN, "置顶", Icons.Default.PushPin, 2),
@@ -99,10 +97,10 @@ internal object ClipboardQuickBarConfig {
     )
 
     // 默认值 = 用户 12-10 定下的那套（设置页里现在就长这样）：底部锁定、搜索、新增固定、回到顶部；
-    // 单条展开搜索、编辑、分组、翻译、置顶、分词。顺序就是他排的顺序，新装和重置都照这个来。
+    // 单条展开编辑、分组、翻译、置顶、分词（搜索按钮常驻在展开键左边，不再放进功能条2 —— 12-16）。
     val DEFAULT_BAR1 = listOf(BAR1_LOCK, BAR1_SEARCH, BAR1_ADD, BAR1_TOP)
     val DEFAULT_BAR2 = listOf(
-        BAR2_SEARCH_TEXT, BAR2_EDIT, BAR2_GROUP, BAR2_TRANSLATE, BAR2_PIN, BAR2_SPLIT,
+        BAR2_EDIT, BAR2_GROUP, BAR2_TRANSLATE, BAR2_PIN, BAR2_SPLIT,
     )
 
     fun actionsFor(bar: Int): List<ClipboardBarAction> = ACTIONS.filter { it.bar == bar }
