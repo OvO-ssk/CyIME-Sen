@@ -666,8 +666,9 @@ fun CandidateBar(
                 PreeditPreview(preeditText, protectedVisuals, onEditPreedit,
                     floatingPreeditColor(themeSurface, visuals.preeditBackgroundColor), hidden, previewPrefs.preeditAlign)
             }
-            // 整行排进了上面那一行时不再另弹小窗。
-            PreeditBubbleHost(pinyinTabMode && !stripInRow) { hidden ->
+            // 整行排进了上面那一行时不再另弹小窗；字顶显示（12-17 他：拼音栏不该出现）也不另弹浮窗，
+            // 拼音只画在候选栏内部候选字上方那一小行。
+            PreeditBubbleHost(pinyinTabMode && !stripInRow && !wordTopMode) { hidden ->
                 // 首选是纠错来的：小签显示纠正后的读音，改动的字母标红。
                 val tabColor = preeditTabColor(themeSurface)
                 val tabText = readableThemeText(protectedVisuals.textColor, tabColor.copy(alpha = 1f))
@@ -755,8 +756,7 @@ fun CandidateBar(
                 .onSizeChanged { toolbarRowWidth = with(rowDensity) { it.width.toDp() } }
                 // 工具栏和候选互换（开始打字、上屏回到空闲）时新内容快速淡入，和键盘换页同一套；
                 // 只淡这一行的图标和字，不淡栏底色，候选从第一帧起就能点。
-                .then(if (directEnglishInput) Modifier else Modifier.cySwapFadeIn(state is CandidateBarState.Idle))
-                .offset(y = if (wordTopInline) PREEDIT_WORD_TOP_CONTENT_SHIFT_DP.dp else 0.dp),
+                .then(if (directEnglishInput) Modifier else Modifier.cySwapFadeIn(state is CandidateBarState.Idle)),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (cancelAtLeft && strokeFilterLabel.isNotEmpty()) {
@@ -1131,7 +1131,7 @@ fun CandidateBar(
                     PreeditStripRow(LocalPreeditToneText.current?.let { label.withSameLengthText(it) } ?: label,
                         protectedVisuals.textColor, SettingsPreferences.PREEDIT_ALIGN_LEFT,
                         horizontalPadding + 8.dp, onEditPreedit, corrected,
-                        fontSizeSp = PREEDIT_WORD_TOP_TEXT_SP)
+                        fontSizeSp = PREEDIT_WORD_TOP_TEXT_SP, compactTop = true)
                 }
             }
         }
@@ -1636,10 +1636,8 @@ internal const val PREEDIT_TAB_TEXT_SP = 16f
 internal const val PREEDIT_STRIP_ROW_DP = 26
 
 /** 「字顶显示」（12-16 第三种编码显示）：拼音在候选字正上方一小行，字比整行小，不另加气泡。 */
-internal const val PREEDIT_WORD_TOP_ROW_DP = 14
+internal const val PREEDIT_WORD_TOP_ROW_DP = 12
 internal const val PREEDIT_WORD_TOP_TEXT_SP = 11f
-/** 字顶显示：候选行（文字和右边展开键）在 44dp 栏内整体下移一点，给顶部拼音让出位置。 */
-internal const val PREEDIT_WORD_TOP_CONTENT_SHIFT_DP = 3
 
 /**
  * 键盘给「整行」或「字顶显示」留的那一行（dp）；没选整行／字顶，或这时排不进键盘里（[available] 为 false：
@@ -1673,7 +1671,7 @@ private fun preeditLineLabel(state: CandidateBarState, preeditText: String, text
 @Composable
 private fun PreeditStripRow(text: androidx.compose.ui.text.AnnotatedString, textColor: Color, align: String,
     horizontalInset: androidx.compose.ui.unit.Dp, onEdit: ((Int?) -> Unit)?, corrected: Boolean,
-    fontSizeSp: Float = PREEDIT_TAB_TEXT_SP) {
+    fontSizeSp: Float = PREEDIT_TAB_TEXT_SP, compactTop: Boolean = false) {
     val bounds = remember { mutableStateOf<IntRect?>(null) }
     val tap = remember { PreeditTapPoint() }
     val slop = with(LocalDensity.current) { PreeditTapSlop.toPx() }
@@ -1696,12 +1694,14 @@ private fun PreeditStripRow(text: androidx.compose.ui.text.AnnotatedString, text
         .then(if (edit != null) tap.record().clickable(role = Role.Button, onClickLabel = "编辑拼音", onClick = edit) else Modifier)
         .padding(horizontal = horizontalInset).testTag("preedit-strip")
         .then(if (placed != null) Modifier.semantics { this[PreeditPopupBoundsKey] = placed } else Modifier),
-        contentAlignment = when (align) {
-            SettingsPreferences.PREEDIT_ALIGN_RIGHT -> Alignment.CenterEnd
-            SettingsPreferences.PREEDIT_ALIGN_CENTER -> Alignment.Center
+        contentAlignment = when {
+            compactTop -> Alignment.TopStart
+            align == SettingsPreferences.PREEDIT_ALIGN_RIGHT -> Alignment.CenterEnd
+            align == SettingsPreferences.PREEDIT_ALIGN_CENTER -> Alignment.Center
             else -> Alignment.CenterStart
         }) {
         Text(text, color = textColor, fontSize = sizeSp.sp, maxLines = 1, softWrap = false,
+            lineHeight = if (compactTop) (sizeSp * 0.9f).sp else androidx.compose.ui.unit.TextUnit.Unspecified,
             overflow = TextOverflow.StartEllipsis, onTextLayout = tap::layout,
             modifier = tap.textModifier().testTag(if (corrected) "preedit-tab-correction" else "preedit-tab-text"))
     }
