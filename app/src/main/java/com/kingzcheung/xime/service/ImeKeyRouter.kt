@@ -4132,11 +4132,11 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         }
         
         val recentClipboard = service.recentClipboardItemsState.value
+        // 单胶囊后候选栏第 index 项就是第 index 条最近剪贴板原文（12-16 取消提取项拆胶囊）。
         val clipboardChoice = if (service.candidateState.value.isShowingRecentClipboard)
-            com.kingzcheung.xime.clipboard.ClipboardLinkChoices.expandItems(recentClipboard).getOrNull(index) else null
+            recentClipboard.getOrNull(index) else null
         if (clipboardChoice != null) {
-            // 干净链接、BV 号也算用掉了那一条：按原文标记，下次不再出现在候选栏。
-            service.textCommit.selectClipboardItem(clipboardChoice.text, source = recentClipboard[clipboardChoice.source].text)
+            service.textCommit.selectClipboardItem(clipboardChoice.text, source = clipboardChoice.text)
             service.candidateState.value = service.candidateState.value.copy(
                 isShowingRecentClipboard = false,
                 candidates = emptyList(),

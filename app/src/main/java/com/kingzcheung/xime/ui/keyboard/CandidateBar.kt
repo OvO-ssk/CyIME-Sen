@@ -704,8 +704,7 @@ fun CandidateBar(
             return@Column
         }
         if (state is CandidateBarState.ClipboardDisplay) {
-            ClipboardPreviewBar(state.candidates, protectedVisuals, callbacks, iconButtonContainer, state.image,
-                extractedCount = state.extractedCount)
+            ClipboardPreviewBar(state.candidates, protectedVisuals, callbacks, iconButtonContainer, state.image)
             return@Column
         }
         // 窄键盘两端锚定在候选箭头的中心，中间工具均分余宽。宽键盘的所有工具仍各占完整一格。
@@ -1306,21 +1305,16 @@ private fun ClipboardPreviewBar(
     callbacks: CandidateBarCallbacks,
     iconButtonContainer: Color,
     image: com.kingzcheung.xime.clipboard.ClipboardImage? = null,
-    /** [candidates] 开头这几项是提取出来的链接、长数字：单独放在前面的短胶囊，后面的长胶囊放原文（用户 11-08）。 */
-    extractedCount: Int = 0,
 ) {
     val previews = remember(candidates) { candidates.map { it.replace(Regex("[\\r\\n]+"), " ") } }
-    // 有图片时照旧只有图片那一个胶囊。
-    val splitAt = if (image != null) 0 else extractedCount.coerceIn(0, previews.size)
-    val extracted = previews.subList(0, splitAt)
-    val originals = previews.subList(splitAt, previews.size)
-    // 长按胶囊任意位置都打开剪贴板（用户 12-16）；按钮上那个「展开剪贴板」改成了搜索按钮。
+    // 一个胶囊放原文（12-16 他：取消识别到链接/长数字就拆成两个胶囊）。
+    // 长按胶囊任意位置都打开剪贴板（用户 12-16）；文字胶囊的「展开剪贴板」按钮改成了搜索按钮。
     val openClipboard = {
         (callbacks.onOpenClipboard ?: if (image != null) callbacks.onExpandClipboardImages else null)?.invoke()
     }
     val searchState = remember { ClipboardSearchMenuState() }
     val context = LocalContext.current
-    val searchText = candidates.getOrNull(splitAt) ?: candidates.firstOrNull().orEmpty()
+    val searchText = candidates.firstOrNull().orEmpty()
     val textMeasurer = rememberTextMeasurer()
     val textStyle = LocalTextStyle.current.merge(TextStyle(fontSize = 15.sp))
     val density = LocalDensity.current
@@ -1337,114 +1331,63 @@ private fun ClipboardPreviewBar(
         // 液态玻璃：强调色描边换成按键同款细亮边。
         .then(if (liquidEdge) Modifier.liquidGlassEdge(CAPSULE_RADIUS)
             else Modifier.border(1.dp, visuals.accentColor.copy(alpha = 0.45f), CircleShape))
-    // 12-14 第二次截图：这一行原本按两端的「<」「⌄」格子（[edgeSlot]，手机 44dp）左右各让一次，
-    // 可这一态本来就没有两端按钮，让位纯属浪费。现在改成和键区对齐：胶囊左右两端和第一列「、」
-    // 与最右列「清空/0」的外沿用同一条线（截图上键区离边 11.4dp、栏里原来让到 26.5dp）。
-    // 栏内那 8dp 在剪贴板态已经去掉（见上面的 Column），这里再留 5dp，两边加起来正好压在键区外沿上。
-    // 悬浮小窗/分体也按这个数：卡片本身就窄，不需要再为两端的格子上限额外收进来。
-    val previewSideInset = 5.dp
+    // 胶囊整体左右扩展：栏两边各留 4dp + 胶囊内边距 5dp（左右对称、不触栏边，12-16 他）。
+    val previewSideInset = 4.dp
     Row(Modifier.fillMaxWidth().padding(horizontal = previewSideInset), verticalAlignment = Alignment.CenterVertically) {
-        // 左边那个「<」去掉了（用户 12-07）：返回工具栏改成胶囊最右边的 ✕。
-        BoxWithConstraints(Modifier.weight(1f).padding(start = 8.dp, end = 4.dp), contentAlignment = Alignment.Center) {
-            val itemGapPx = with(density) { 16.dp.roundToPx() }
-            /** 一串预览排成一行要多宽；超过 [limitPx] 或有很长的一项就按 [limitPx] 算（反正要横滑）。 */
-            fun rowTextWidth(items: List<String>, limitPx: Int): Int {
-                var width = 0
-                for ((index, preview) in items.withIndex()) {
-                    if (width >= limitPx || preview.length > 80) return limitPx
-                    val itemWidth = textMeasurer.measure(preview, style = textStyle,
-                        maxLines = 1, softWrap = false).size.width
-                    width = (width + itemWidth + if (index == 0) 0 else itemGapPx).coerceAtMost(limitPx)
-                }
-                return width
-            }
-            // 胶囊一律占满整行（用户 12-07）：不再按文字宽度收窄，右边三个按钮就排在胶囊里。
-            // 胶囊内左右留白缩小（12-16：文字显示范围左右扩展），宽度估算同步。
-            val extractedChrome = 16.dp
-            val availablePx = with(density) { maxWidth.roundToPx() }
-            val capsuleGapPx = if (extracted.isEmpty()) 0 else with(density) { CLIPBOARD_CAPSULE_GAP.roundToPx() }
-            val extractedChromePx = with(density) { extractedChrome.roundToPx() }
-            val originalWantPx = availablePx
-            val extractedWantPx = if (extracted.isEmpty()) 0 else extractedChromePx + rowTextWidth(extracted, availablePx)
-            val (extractedWidthPx, originalWidthPx) = clipboardCapsuleWidths(availablePx, capsuleGapPx, extractedWantPx, originalWantPx)
-            Row(horizontalArrangement = Arrangement.spacedBy(CLIPBOARD_CAPSULE_GAP), verticalAlignment = Alignment.CenterVertically) {
-                if (extracted.isNotEmpty()) {
-                    // 前面的短胶囊：提取出来的链接、长数字，太长同样可以左右拖着看。
-                    LazyRow(capsuleModifier.width(with(density) { extractedWidthPx.toDp() })
-                        .testTag("clipboard-extracted-pill")
-                        .combinedClickable(onClickLabel = "粘贴这条", onClick = { callbacks.onCandidateSelect(0) },
-                            onLongClickLabel = "打开剪贴板", onLongClick = { openClipboard() })
-                        .padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically, overscrollEffect = null) {
-                        itemsIndexed(extracted) { index, preview ->
-                            Text(preview, color = visuals.accentColor, fontSize = 15.sp, maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.testTag("clipboard-preview-text:$index")
-                                    .combinedClickable(onClick = { callbacks.onCandidateSelect(index) },
-                                        onLongClickLabel = "打开剪贴板", onLongClick = { openClipboard() })
-                                    .padding(vertical = verticalTextPadding, horizontal = if (index == 0) 0.dp else 6.dp))
-                        }
-                    }
-                }
-                Row(
-                    capsuleModifier.width(with(density) { originalWidthPx.toDp() }).testTag("clipboard-preview-pill")
-                        .padding(start = 8.dp, end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    // 左边那个剪贴板小图标也去掉了（用户 12-07），正文直接从胶囊左边开始。
-                    if (image != null) {
-                        ClipboardImagePreview(image,
-                            modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                            onPaste = { callbacks.onClipboardImageSelect?.invoke(image) },
-                            onLongClick = { openClipboard() })
-                    } else LazyRow(Modifier.weight(1f).heightIn(min = CLIPBOARD_CAPSULE_MIN_HEIGHT)
-                        .padding(end = 2.dp).testTag("clipboard-preview-scroll")
-                        // 短文字右边留出大片空白，点这块也要能粘贴（用户 12-07）：
-                        // 文字自己带 clickable 会先吃掉点按，剩下没人管的空白落到这一层。
-                        .combinedClickable(onClickLabel = "粘贴这条", onClick = { callbacks.onCandidateSelect(splitAt) },
-                            onLongClickLabel = "打开剪贴板", onLongClick = { openClipboard() }),
-                        overscrollEffect = null) {
-                        itemsIndexed(originals) { index, preview ->
-                            // 预览可横向滚动全部内容；换行仅在显示时折成空格，粘贴仍使用原文。
-                            val candidateIndex = splitAt + index
-                            Text(preview, color = visuals.textColor, fontSize = 15.sp, maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.testTag("clipboard-preview-text:$candidateIndex")
-                                    .combinedClickable(onClick = { callbacks.onCandidateSelect(candidateIndex) },
-                                        onLongClickLabel = "打开剪贴板", onLongClick = { openClipboard() })
-                                    .padding(vertical = verticalTextPadding, horizontal = if (index == 0) 0.dp else 6.dp))
-                        }
-                    }
-                    // 最右边三个按钮（用户 12-07 定的顺序）：展开剪贴板主页、分词、关闭这行。
-                    // 造型沿用这里原来那个按钮（30dp 圆、胶囊同款底），三个并排看着是一套。
-                    // 12-16：文字胶囊的「展开剪贴板」换成「搜索」，展开剪贴板改由长按胶囊触发。
-                    if (image != null) {
-                        ClipboardPreviewAction(
-                            icon = Icons.AutoMirrored.Filled.FormatListBulleted,
-                            description = "打开剪贴板",
-                            tint = visuals.accentColor,
-                            tag = "clipboard-image-more",
-                        ) { openClipboard() }
-                    } else {
-                        ClipboardPreviewSearchAction(
-                            state = searchState,
-                            tint = visuals.accentColor,
-                            tag = "clipboard-preview-search",
-                        ) { searchState.onClick(context, searchText) }
-                    }
-                    if (image == null) {
-                        callbacks.onSplitClipboardText?.let { split ->
-                            ClipboardPreviewAction(Icons.Default.ContentCut, "分词", visuals.accentColor,
-                                "clipboard-preview-split") { candidates.getOrNull(splitAt)?.let(split) }
-                        }
-                    }
-                    ClipboardPreviewAction(Icons.Default.Close, "关闭刚复制的内容", visuals.textColor,
-                        "clipboard-preview-close") { callbacks.onDismissClipboardPreview?.invoke() }
+        Row(
+            capsuleModifier.fillMaxWidth().testTag("clipboard-preview-pill")
+                .padding(start = 5.dp, end = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // 左边那个剪贴板小图标也去掉了（用户 12-07），正文直接从胶囊左边开始。
+            if (image != null) {
+                ClipboardImagePreview(image,
+                    modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
+                    onPaste = { callbacks.onClipboardImageSelect?.invoke(image) },
+                    onLongClick = { openClipboard() })
+            } else LazyRow(Modifier.weight(1f).heightIn(min = CLIPBOARD_CAPSULE_MIN_HEIGHT)
+                // 右侧给搜索按钮留 4dp，不贴上去（12-16 他）；文字被裁剪在胶囊内，不会超出左边。
+                .padding(end = 4.dp).testTag("clipboard-preview-scroll")
+                // 短文字右边留出大片空白，点这块也要能粘贴（用户 12-07）：
+                // 文字自己带 clickable 会先吃掉点按，剩下没人管的空白落到这一层。
+                .combinedClickable(onClickLabel = "粘贴这条", onClick = { callbacks.onCandidateSelect(0) },
+                    onLongClickLabel = "打开剪贴板", onLongClick = { openClipboard() }),
+                overscrollEffect = null) {
+                itemsIndexed(previews) { index, preview ->
+                    // 预览可横向滚动全部内容；换行仅在显示时折成空格，粘贴仍使用原文。
+                    Text(preview, color = visuals.textColor, fontSize = 15.sp, maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.testTag("clipboard-preview-text:$index")
+                            .combinedClickable(onClick = { callbacks.onCandidateSelect(index) },
+                                onLongClickLabel = "打开剪贴板", onLongClick = { openClipboard() })
+                            .padding(vertical = verticalTextPadding, horizontal = if (index == 0) 0.dp else 6.dp))
                 }
             }
+            // 最右边三个按钮（用户 12-07 定的顺序）：搜索、分词、关闭这行。
+            // 造型沿用这里原来那个按钮（30dp 圆、胶囊同款底），三个并排看着是一套。
+            if (image != null) {
+                ClipboardPreviewAction(
+                    icon = Icons.AutoMirrored.Filled.FormatListBulleted,
+                    description = "打开剪贴板",
+                    tint = visuals.accentColor,
+                    tag = "clipboard-image-more",
+                ) { openClipboard() }
+            } else {
+                ClipboardPreviewSearchAction(
+                    state = searchState,
+                    tint = visuals.accentColor,
+                    tag = "clipboard-preview-search",
+                ) { searchState.onClick(context, searchText) }
+            }
+            if (image == null) {
+                callbacks.onSplitClipboardText?.let { split ->
+                    ClipboardPreviewAction(Icons.Default.ContentCut, "分词", visuals.accentColor,
+                        "clipboard-preview-split") { candidates.firstOrNull()?.let(split) }
+                }
+            }
+            ClipboardPreviewAction(Icons.Default.Close, "关闭刚复制的内容", visuals.textColor,
+                "clipboard-preview-close") { callbacks.onDismissClipboardPreview?.invoke() }
         }
-        // 这一行不再单独放收起键盘的「ˇ」（用户 12-07）：胶囊铺满整行，最右边的 ✕ 就盖在它原来的位置上。
-        // 要收键盘先点 ✕ 回工具栏，那里还有「ˇ」。
     }
 }
 
