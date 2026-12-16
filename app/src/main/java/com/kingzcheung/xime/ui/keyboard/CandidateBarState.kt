@@ -55,7 +55,6 @@ sealed interface CandidateBarState {
             candidateComments: List<String>,
             inputText: String,
             preeditText: String = "",
-            pinyinPreeditText: String = "",
             isComposing: Boolean,
             associationCandidates: List<String>,
             isShowingRecentClipboard: Boolean,
@@ -69,6 +68,7 @@ sealed interface CandidateBarState {
             associationHighlightIndex: Int? = null,
             expandAssociations: Boolean = true,
             deletionRecovery: Boolean = false,
+            pinyinPreeditText: String = "",
         ): CandidateBarState {
             val hasCandidates = candidates.isNotEmpty()
             val hasAssociations = associationCandidates.isNotEmpty()
