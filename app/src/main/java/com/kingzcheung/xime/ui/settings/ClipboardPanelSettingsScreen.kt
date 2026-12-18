@@ -166,7 +166,8 @@ private fun ClipboardLookSettings(onNavigateToGroups: () -> Unit) {
             }
         }
         // 文字固定一条一横排，所以「列表文字预览」没有开关，直接列出来。
-        run {
+        // 12-18 他：紧凑布局下一条一行，不再显示「列表文字预览」选项。
+        if (layout != ClipboardCardLayout.Compact) {
             val detail = if (listPreviewLines == 8) "按当前卡片高度和字号自动多行显示"
             else "每条记录最多显示 $listPreviewLines 行，短内容仍只占一行"
             SettingsChoiceRow("列表文字预览", detail) {
