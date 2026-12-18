@@ -748,6 +748,42 @@ object SettingsPreferences {
         normalizePreeditBubbleSize(getPrefs(context).getFloat(KEY_PREEDIT_BUBBLE_SIZE, DEFAULT_PREEDIT_BUBBLE_SIZE))
     fun setPreeditBubbleSize(context: Context, size: Float) =
         getPrefs(context).edit().putFloat(KEY_PREEDIT_BUBBLE_SIZE, normalizePreeditBubbleSize(size)).apply()
+    /**
+     * 拼音气泡 / 小签 / 整行 / 字顶里，候选已确认（已选定、还留在编码前面）的拼音和文字颜色（12-18 他，
+     * 参考图里已确认的「盘里」是蓝的、后面没选的拼音是浅灰）。调色盘选预设色，存 ARGB；
+     * 0 = 跟随主题的选中色（默认），这时已确认部分也会和未选中的拼音区分开。
+     */
+    const val KEY_PREEDIT_CONFIRMED_COLOR = "preedit_confirmed_color"
+    const val PREEDIT_CONFIRMED_FOLLOW_THEME = 0
+    /** 调色盘预设：0 是跟随主题，其余是 ARGB 颜色。 */
+    val PREEDIT_CONFIRMED_COLORS = listOf(
+        PREEDIT_CONFIRMED_FOLLOW_THEME,
+        0xFF1A73E8.toInt(),
+        0xFF00897B.toInt(),
+        0xFF2E9E5B.toInt(),
+        0xFFE8820C.toInt(),
+        0xFFE53935.toInt(),
+        0xFFD63384.toInt(),
+        0xFF8E44AD.toInt(),
+    )
+    fun preeditConfirmedColor(context: Context): Int =
+        getPrefs(context).getInt(KEY_PREEDIT_CONFIRMED_COLOR, PREEDIT_CONFIRMED_FOLLOW_THEME)
+    fun setPreeditConfirmedColor(context: Context, argb: Int) {
+        getPrefs(context).edit().putInt(KEY_PREEDIT_CONFIRMED_COLOR, argb).apply()
+    }
+    /**
+     * 拼音分隔符显示（12-18 他）：默认空格（自动分割），可切换成分词号 '（图里 pi'pi'a'ba'b 那样）；
+     * 只改候选栏里拼音的显示，引擎编码和编辑条不变。
+     */
+    const val KEY_PREEDIT_SEPARATOR = "preedit_separator"
+    const val PREEDIT_SEPARATOR_SPACE = "space"
+    const val PREEDIT_SEPARATOR_APOSTROPHE = "apostrophe"
+    fun preeditSeparatorApostrophe(context: Context): Boolean =
+        getPrefs(context).getString(KEY_PREEDIT_SEPARATOR, PREEDIT_SEPARATOR_SPACE) == PREEDIT_SEPARATOR_APOSTROPHE
+    fun setPreeditSeparatorApostrophe(context: Context, apostrophe: Boolean) {
+        getPrefs(context).edit().putString(KEY_PREEDIT_SEPARATOR,
+            if (apostrophe) PREEDIT_SEPARATOR_APOSTROPHE else PREEDIT_SEPARATOR_SPACE).apply()
+    }
     private const val KEY_PAGE_SIZE = "page_size"
     private const val KEY_CANDIDATE_TEXT_SIZE = "candidate_text_size"
     const val KEY_EMPHASIZE_SELECTED_CANDIDATE = "emphasize_selected_candidate"

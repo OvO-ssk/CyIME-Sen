@@ -2,6 +2,13 @@ package com.kingzcheung.xime.ui.settings
 
 import androidx.compose.material.icons.twotone.Gesture
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -576,6 +583,10 @@ private fun LayoutDisplayPage(
                                 }
                             }
                         }
+                            // 已确认（已选定）的拼音和文字颜色（12-18 他，参考图里已确认的「盘里」是蓝的、后面的拼音是浅的）。
+                            PreeditConfirmedColorSetting()
+                            // 拼音分隔符（12-18 他）：默认空格，可切换用 ' 分隔（图里 pi'pi'a'ba'b）。
+                            PreeditSeparatorSetting()
                             // 拼音标调（用户 11-20「能不能在拼音上显示声调」）：只改气泡／小签／字顶里的显示，默认关。
                             var preeditTones by remember { mutableStateOf(SettingsPreferences.preeditTones(context)) }
                             SettingsToggleItem(Icons.TwoTone.RecordVoiceOver, "拼音显示声调",
@@ -1084,6 +1095,92 @@ private fun FixedBottomCalibrationSettings() {
                 val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
                 OutlinedButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(line)) }) { Text("复制") }
             }
+        }
+    }
+}
+
+/** 调色盘选色圆点：选中时加描边和对勾；0 = 跟随主题的选中色（用主题主色示意）。 */
+@Composable
+private fun PreeditConfirmedColorSetting() {
+    val context = LocalContext.current
+    var selected by remember { mutableStateOf(SettingsPreferences.preeditConfirmedColor(context)) }
+    val themePreview = MaterialTheme.colorScheme.primary
+    Column(
+        modifier = Modifier
+            .settingsSearchAnchor("已确认的拼音和文字颜色")
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+    ) {
+        Text("已确认的拼音和文字颜色", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+        Text(
+            "候选确认后的拼音和文字（如选过词后留在拼音前面的字）用这个颜色，和还没选定的拼音区分开；默认跟随主题的选中色",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 2.dp, bottom = 10.dp)
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            SettingsPreferences.PREEDIT_CONFIRMED_COLORS.forEach { argb ->
+                val isDefault = argb == SettingsPreferences.PREEDIT_CONFIRMED_FOLLOW_THEME
+                val swatch = if (isDefault) themePreview else Color(argb)
+                val isSelected = selected == argb
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(swatch)
+                        .border(
+                            width = if (isSelected) 2.5.dp else 1.dp,
+                            color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant,
+                            shape = CircleShape
+                        )
+                        .clickable {
+                            selected = argb
+                            SettingsPreferences.setPreeditConfirmedColor(context, argb)
+                        }
+                        .testTag("preedit-confirmed-color:$argb"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isSelected) Icon(Icons.Default.Check, contentDescription = "已选中",
+                        tint = Color.White, modifier = Modifier.size(18.dp))
+                    if (isDefault && !isSelected) Text("主题", color = Color.White,
+                        style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+    }
+    HorizontalDivider(
+        modifier = Modifier.padding(start = 16.dp),
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+    )
+}
+
+/** 拼音分隔符：空格（默认）或分词号 '，和候选栏右侧小按钮读写同一个设置。 */
+@Composable
+private fun PreeditSeparatorSetting() {
+    val context = LocalContext.current
+    var apostrophe by remember { mutableStateOf(SettingsPreferences.preeditSeparatorApostrophe(context)) }
+    Column(
+        modifier = Modifier
+            .settingsSearchAnchor("拼音分隔符")
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+    ) {
+        Text("拼音分隔符", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+        Text(
+            "音节之间用空格（ni hao）还是分词号（ni'hao）隔开；打字时候选栏右边也有小按钮可随时切换。只改显示",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)
+        )
+        SettingsSegmented(
+            listOf(false, true),
+            apostrophe,
+            { if (it) "'" else "空格" },
+            "preedit-separator",
+        ) { value ->
+            apostrophe = value
+            SettingsPreferences.setPreeditSeparatorApostrophe(context, value)
         }
     }
 }
