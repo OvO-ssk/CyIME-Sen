@@ -184,6 +184,13 @@ private fun LayoutDisplayPage(
                             SettingsPreferences.setEmojiReturnAfterPickEnabled(context, it)
                         })
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    var symbolCompact by remember { mutableStateOf(SettingsPreferences.isSymbolKeyboardCompactEnabled(context)) }
+                    SettingsToggleItem(Icons.TwoTone.EmojiSymbols, "符号键盘精简",
+                        "符号页不显示 123 和回车键，底栏让给分类条",
+                        checked = symbolCompact, onCheckedChange = {
+                            symbolCompact = it; SettingsPreferences.setSymbolKeyboardCompactEnabled(context, it)
+                        })
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                     var enterSends by remember { mutableStateOf(SettingsPreferences.isEnterSendsEnabled(context)) }
                     SettingsToggleItem(Icons.AutoMirrored.TwoTone.Send, "回车发送",
                         if (enterSends) "应用支持时点按发送，长按换行" else "回车换行，!@# + 回车发送",
@@ -481,6 +488,36 @@ private fun LayoutDisplayPage(
                             // 选「显示在输入框」时没有气泡；页面上的选择先于键盘偏好刷新，所以也看本页的选择。
                             if (inputTextLocation == SettingsPreferences.INPUT_TEXT_CANDIDATE_BAR &&
                                 bubblePrefs.preeditStyle == SettingsPreferences.PREEDIT_STYLE_BUBBLE && bubblePrefs.showCodeInCandidateBar) {
+                                // 气泡大小（12-18 他）：10%~100%、默认 100%，排在不透明度上面；整个气泡（字、内边距、圆角）一起缩。
+                                var bubbleSize by remember(bubblePrefs.preeditBubbleSize) { mutableStateOf(bubblePrefs.preeditBubbleSize) }
+                                Column(
+                                    modifier = Modifier.settingsSearchAnchor("气泡大小")
+                                        .fillMaxWidth()
+                                        .padding(16.dp)
+                                ) {
+                                    Text(
+                                        text = "气泡大小：${kotlin.math.round(bubbleSize * 100).toInt()}%",
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    Text(
+                                        text = "默认 100%，调小后气泡和里面的拼音一起缩小",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Slider(
+                                        value = bubbleSize,
+                                        onValueChange = { bubbleSize = SettingsPreferences.normalizePreeditBubbleSize(it) },
+                                        onValueChangeFinished = { SettingsPreferences.setPreeditBubbleSize(context, bubbleSize) },
+                                        valueRange = 0.1f..1f,
+                                        steps = 8
+                                    )
+                                }
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(start = 16.dp),
+                                    thickness = 0.5.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                )
                                 var bubbleOpacity by remember(bubblePrefs.preeditBubbleOpacity) { mutableStateOf(bubblePrefs.preeditBubbleOpacity) }
                                 Column(
                                     modifier = Modifier.settingsSearchAnchor("拼音气泡不透明度")

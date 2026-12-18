@@ -300,8 +300,17 @@ fun SymbolKeyboardLayout(
           }
         }
 
-        // 和标准 26 键共用底栏权重；分类只占余下空间，不挤压两侧入口。
-        val bottom = QwertyBottomRowWeights.Standard
+        // 底栏按键宽度对齐九键、26 键的六键底排（12-18 他：左下角键宽对齐九键、26 键）：
+        // 模式键与回车都用底排的 0.54 / 0.96 份（总 5.0 份），分类条占余下的份数。
+        // 符号键盘精简打开时隐藏「123」（slot 2）和回车，分类条占满让出来的宽度。
+        val symbolCompact = LocalKeyboardInputPreferences.current.symbolKeyboardCompact
+        val modeSlots = com.kingzcheung.xime.keyboard.modeSlotOrder(LocalKeyboardInputPreferences.current.swapModeKeys)
+            .filter { !symbolCompact || it != 2 }
+        val bottomLead = NineGridFrame.BOTTOM_LEAD
+        val bottomEnter = NineGridFrame.BOTTOM_ENTER
+        val bottomUnits = NineGridFrame.TOTAL_UNITS
+        val showEnter = !symbolCompact
+        val stripUnits = bottomUnits - modeSlots.size * bottomLead - if (showEnter) bottomEnter else 0f
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -309,7 +318,7 @@ fun SymbolKeyboardLayout(
             horizontalArrangement = Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            for (slot in com.kingzcheung.xime.keyboard.modeSlotOrder(LocalKeyboardInputPreferences.current.swapModeKeys)) {
+            for (slot in modeSlots) {
                 KeyboardModeKey(
                     slot = slot, page = KeyboardInputPage.SYMBOLS,
                     onKeyPress = { action -> if (action == "abc") onBack() else onNumber() },
@@ -317,14 +326,14 @@ fun SymbolKeyboardLayout(
                         if (onKeyPressDown != null) onKeyPressDown(action) else onHapticFeedback?.invoke()
                     },
                     backgroundColor = specialKeyBackgroundColor, textColor = specialKeyTextColor,
-                    modifier = Modifier.weight(bottom.mode),
+                    modifier = Modifier.weight(bottomLead),
                     shadowEnabled = shadowEnabled, shadowElevation = shadowElevation,
                     shadowShapeRadius = shadowShapeRadius,
                 )
             }
             BoxWithConstraints(
                 modifier = Modifier
-                    .weight(bottom.total - 2 * bottom.mode - bottom.enter)
+                    .weight(stripUnits)
                     .fillMaxHeight()
                     .testTag("symbol-category-strip"),
                 contentAlignment = Alignment.CenterStart,
@@ -374,14 +383,14 @@ fun SymbolKeyboardLayout(
             }
 
             // 回车在右下角，同 26 键（他 12-04：删除、回车位置和普通键盘不一致，反应不过来）。
-            ActionKeyButton(
+            if (showEnter) ActionKeyButton(
                 text = enterKeyText,
                 onClick = { onSelect("enter") },
                 onPress = { if (onKeyPressDown != null) onKeyPressDown("enter") else onHapticFeedback?.invoke() },
                 onRelease = { onKeyRelease?.invoke("enter") },
                 backgroundColor = specialKeyBackgroundColor,
                 textColor = specialKeyTextColor,
-                modifier = Modifier.weight(bottom.enter).testTag("symbol-enter"),
+                modifier = Modifier.weight(bottomEnter).testTag("symbol-enter"),
                 shadowEnabled = shadowEnabled,
                 shadowElevation = shadowElevation,
                 shadowShapeRadius = shadowShapeRadius,
