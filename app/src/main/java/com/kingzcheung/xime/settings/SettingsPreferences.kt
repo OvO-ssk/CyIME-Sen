@@ -88,6 +88,16 @@ object SettingsPreferences {
     fun setSymbolReturnAfterPickEnabled(context: Context, enabled: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_SYMBOL_RETURN_AFTER_PICK, enabled).apply()
     }
+    /**
+     * 符号键盘精简（12-18 他）：符号页不显示「123」和「回车」两个键，把底栏让给分类条；默认关（保持原样）。
+     * 只影响符号页底栏，其他键盘的 123/回车不动。
+     */
+    const val KEY_SYMBOL_KEYBOARD_COMPACT = "symbol_keyboard_compact"
+    fun isSymbolKeyboardCompactEnabled(context: Context): Boolean =
+        getPrefs(context).getBoolean(KEY_SYMBOL_KEYBOARD_COMPACT, false)
+    fun setSymbolKeyboardCompactEnabled(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_SYMBOL_KEYBOARD_COMPACT, enabled).apply()
+    }
 
     const val KEY_EMOJI_RETURN_AFTER_PICK = "emoji_return_after_pick"
     fun isEmojiReturnAfterPickEnabled(context: Context): Boolean =
@@ -712,6 +722,18 @@ object SettingsPreferences {
         normalizePreeditBubbleOpacity(getPrefs(context).getFloat(KEY_PREEDIT_BUBBLE_OPACITY, DEFAULT_PREEDIT_BUBBLE_OPACITY))
     fun setPreeditBubbleOpacity(context: Context, opacity: Float) =
         getPrefs(context).edit().putFloat(KEY_PREEDIT_BUBBLE_OPACITY, normalizePreeditBubbleOpacity(opacity)).apply()
+    /**
+     * 拼音气泡大小（12-18 他）：10%~100%，按 10% 一档，默认 100% = 原样。
+     * 整个气泡（拼音字、内边距、圆角）一起缩放，靠左、居中、靠右都按同一比例。
+     */
+    const val KEY_PREEDIT_BUBBLE_SIZE = "preedit_bubble_size"
+    const val DEFAULT_PREEDIT_BUBBLE_SIZE = 1f
+    fun normalizePreeditBubbleSize(value: Float): Float =
+        if (!value.isFinite()) DEFAULT_PREEDIT_BUBBLE_SIZE else kotlin.math.round(value.coerceIn(0.1f, 1f) * 10f) / 10f
+    fun preeditBubbleSize(context: Context) =
+        normalizePreeditBubbleSize(getPrefs(context).getFloat(KEY_PREEDIT_BUBBLE_SIZE, DEFAULT_PREEDIT_BUBBLE_SIZE))
+    fun setPreeditBubbleSize(context: Context, size: Float) =
+        getPrefs(context).edit().putFloat(KEY_PREEDIT_BUBBLE_SIZE, normalizePreeditBubbleSize(size)).apply()
     private const val KEY_PAGE_SIZE = "page_size"
     private const val KEY_CANDIDATE_TEXT_SIZE = "candidate_text_size"
     const val KEY_EMPHASIZE_SELECTED_CANDIDATE = "emphasize_selected_candidate"
