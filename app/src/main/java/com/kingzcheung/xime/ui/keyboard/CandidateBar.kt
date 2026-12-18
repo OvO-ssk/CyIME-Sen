@@ -2201,8 +2201,8 @@ private fun PreeditPreview(text: String, visuals: CandidateBarVisuals, onEdit: (
     // 气泡大小（12-18 他：30%~100%，默认 100%）：整个气泡一起缩，靠左／中／右同样处理。
     val bubbleScale = LocalKeyboardInputPreferences.current.preeditBubbleSize.takeIf { it.isFinite() }
         ?.coerceIn(0.3f, 1f) ?: 1f
-    // 气泡彻底贴边（12-19 他：上一版 2.5dp→1dp 看不出「左移」）：左右留 0dp、离键盘顶仍 1dp。
-    val margin = 0
+    // 气泡离左右侧边 2dp（12-19 他：贴边修复后再留 2dp 看看效果）；离键盘顶仍 1dp。
+    val margin = with(density) { 2.dp.roundToPx() }
     val gap = with(density) { 1.dp.roundToPx() }
     val anchorPadPx = with(density) { barPadding.roundToPx() }
     val rotation = LocalFloatingKeyboardRotation.current
