@@ -733,12 +733,15 @@ internal fun ClipboardBoardView(
         val clearCategory = clearingCategory?.takeIf { onClearCategory != null }
         clearingAll = false; clearingCategory = null
         val keys = records.mapTo(mutableSetOf()) { it.key }
-        removing = removing + keys
         // 在收藏里删就是真删；在主页删收藏里的记录，记录留在收藏里，只是不再出现在主页（用户 12-06）。
         val keep = if (clearAll != null || clearCategory != null || isFavoriteTab) emptyList() else records.filter {
             favoriteGroupId != null && groups.members[it.key] == favoriteGroupId
         }
         val gone = records.filterNot { it in keep }
+        // 12-19 他：右滑收藏后立即在主页删除，收藏里没有记录，要关掉剪贴板重进才出现。
+        // 主页删收藏记录只是隐藏（记录还在库里），不能放进 removing：all 会在所有页过滤掉它，
+        // 而清理又在 textItems 里查得到它，removing 永远清不掉；只把真删掉的记录放进 removing。
+        removing = (removing - keep.mapTo(mutableSetOf()) { it.key }) + gone.map { it.key }
         if (keep.isNotEmpty()) onHideFromHome(keep.map { it.key })
         when {
             clearCategory != null -> onClearCategory?.invoke(clearCategory, gone)
