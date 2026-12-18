@@ -61,6 +61,8 @@ data class CandidateState(
     val auxCodePad: Boolean = false,
     /** 「辅」开着（「辅」键高亮，再按收起）。 */
     val auxCodeOpen: Boolean = false,
+    /** 九键左侧选中的拼音（引擎编码开头连续的字母，如 "cui"），气泡/拼音行里按已确认颜色显示（12-18 他）。 */
+    val confirmedT9Pinyin: String = "",
 ) {
     /** 候选栏现在放的是不是计算器结果。 */
     val showsCalculator: Boolean get() = calculatorCandidates.isNotEmpty() && calculatorCandidates == candidates

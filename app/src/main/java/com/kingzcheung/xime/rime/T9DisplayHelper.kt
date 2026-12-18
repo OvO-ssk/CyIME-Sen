@@ -65,6 +65,21 @@ data class T9DisplayState(
 )
 
 /**
+ * 九键左侧选中拼音后，引擎编码开头连续的拼音字母就是已经选定的拼音
+ * （如 "cui"、"cui'ni"；分隔符不算），后面接的数字是还没选的。没左选时编码以数字开头，返回空串。
+ * 气泡和候选栏里把这段拼音按「已确认」颜色显示（12-18 他：左侧选中拼音时气泡内拼音也要有效果）。
+ */
+fun t9SelectedPinyinPrefix(input: String): String {
+    if (input.isEmpty()) return ""
+    val selected = StringBuilder()
+    for (c in input) {
+        if (c in '0'..'9') break
+        if (c.isLetter()) selected.append(c)
+    }
+    return selected.toString()
+}
+
+/**
  * 编码必须来自当前输入。未完成拼音可能暂时只返回数字，保留它也不能借上一帧：
  * 482644 与 4826442 是不同按键状态，不能都显示上一帧的 guang g。
  */

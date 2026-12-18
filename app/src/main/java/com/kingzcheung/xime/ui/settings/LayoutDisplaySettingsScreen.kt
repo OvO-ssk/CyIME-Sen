@@ -1,7 +1,19 @@
 package com.kingzcheung.xime.ui.settings
 
 import androidx.compose.material.icons.twotone.Gesture
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Box
@@ -527,7 +539,7 @@ private fun LayoutDisplayPage(
                             // 选「显示在输入框」时没有气泡；页面上的选择先于键盘偏好刷新，所以也看本页的选择。
                             if (inputTextLocation == SettingsPreferences.INPUT_TEXT_CANDIDATE_BAR &&
                                 bubblePrefs.preeditStyle == SettingsPreferences.PREEDIT_STYLE_BUBBLE && bubblePrefs.showCodeInCandidateBar) {
-                                // 气泡大小（12-18 他）：10%~100%、默认 100%，排在不透明度上面；整个气泡（字、内边距、圆角）一起缩。
+                                // 气泡大小（12-18 他）：30%~100%、默认 100%（12-18 晚改为下限 30%），排在不透明度上面；整个气泡（字、内边距、圆角）一起缩。
                                 var bubbleSize by remember(bubblePrefs.preeditBubbleSize) { mutableStateOf(bubblePrefs.preeditBubbleSize) }
                                 Column(
                                     modifier = Modifier.settingsSearchAnchor("气泡大小")
@@ -540,7 +552,7 @@ private fun LayoutDisplayPage(
                                         fontWeight = FontWeight.Medium
                                     )
                                     Text(
-                                        text = "默认 100%，调小后气泡和里面的拼音一起缩小",
+                                        text = "范围 30%~100%，默认 100%，调小后气泡和里面的拼音一起缩小",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -548,8 +560,8 @@ private fun LayoutDisplayPage(
                                         value = bubbleSize,
                                         onValueChange = { bubbleSize = SettingsPreferences.normalizePreeditBubbleSize(it) },
                                         onValueChangeFinished = { SettingsPreferences.setPreeditBubbleSize(context, bubbleSize) },
-                                        valueRange = 0.1f..1f,
-                                        steps = 8
+                                        valueRange = SettingsPreferences.MIN_PREEDIT_BUBBLE_SIZE..1f,
+                                        steps = 6
                                     )
                                 }
                                 HorizontalDivider(
@@ -1099,12 +1111,14 @@ private fun FixedBottomCalibrationSettings() {
     }
 }
 
-/** 调色盘选色圆点：选中时加描边和对勾；0 = 跟随主题的选中色（用主题主色示意）。 */
+/** 已确认拼音和文字的颜色：自由选色（HSV 调色盘）；默认跟随主题的选中色。 */
 @Composable
 private fun PreeditConfirmedColorSetting() {
     val context = LocalContext.current
     var selected by remember { mutableStateOf(SettingsPreferences.preeditConfirmedColor(context)) }
+    var picking by remember { mutableStateOf(false) }
     val themePreview = MaterialTheme.colorScheme.primary
+    val shown = if (selected == SettingsPreferences.PREEDIT_CONFIRMED_FOLLOW_THEME) themePreview else Color(selected)
     Column(
         modifier = Modifier
             .settingsSearchAnchor("已确认的拼音和文字颜色")
@@ -1113,40 +1127,57 @@ private fun PreeditConfirmedColorSetting() {
     ) {
         Text("已确认的拼音和文字颜色", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
         Text(
-            "候选确认后的拼音和文字（如选过词后留在拼音前面的字）用这个颜色，和还没选定的拼音区分开；默认跟随主题的选中色",
+            "候选确认后的拼音和文字（如选过词后留在拼音前面的字、九键左侧选中的拼音）用这个颜色，和还没选定的拼音区分开；默认跟随主题的选中色",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 2.dp, bottom = 10.dp)
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            SettingsPreferences.PREEDIT_CONFIRMED_COLORS.forEach { argb ->
-                val isDefault = argb == SettingsPreferences.PREEDIT_CONFIRMED_FOLLOW_THEME
-                val swatch = if (isDefault) themePreview else Color(argb)
-                val isSelected = selected == argb
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(swatch)
-                        .border(
-                            width = if (isSelected) 2.5.dp else 1.dp,
-                            color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant,
-                            shape = CircleShape
-                        )
-                        .clickable {
-                            selected = argb
-                            SettingsPreferences.setPreeditConfirmedColor(context, argb)
-                        }
-                        .testTag("preedit-confirmed-color:$argb"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (isSelected) Icon(Icons.Default.Check, contentDescription = "已选中",
-                        tint = Color.White, modifier = Modifier.size(18.dp))
-                    if (isDefault && !isSelected) Text("主题", color = Color.White,
-                        style = MaterialTheme.typography.labelSmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(shown)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                if (selected == SettingsPreferences.PREEDIT_CONFIRMED_FOLLOW_THEME) {
+                    Text("主题", color = Color.White, style = MaterialTheme.typography.labelSmall)
                 }
             }
+            OutlinedButton(
+                onClick = { picking = true },
+                modifier = Modifier.testTag("preedit-confirmed-color-pick")
+            ) {
+                Text(if (selected == SettingsPreferences.PREEDIT_CONFIRMED_FOLLOW_THEME) "选择颜色" else "改颜色")
+            }
+            if (selected != SettingsPreferences.PREEDIT_CONFIRMED_FOLLOW_THEME) {
+                TextButton(
+                    onClick = {
+                        selected = SettingsPreferences.PREEDIT_CONFIRMED_FOLLOW_THEME
+                        SettingsPreferences.setPreeditConfirmedColor(context, SettingsPreferences.PREEDIT_CONFIRMED_FOLLOW_THEME)
+                    },
+                    modifier = Modifier.testTag("preedit-confirmed-color-follow-theme")
+                ) { Text("跟随主题") }
+                Text(
+                    String.format("#%06X", 0xFFFFFF and selected),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
+    }
+    if (picking) {
+        ConfirmedColorPickerDialog(
+            initial = selected,
+            themeColor = themePreview,
+            onDismiss = { picking = false },
+            onConfirm = { argb ->
+                selected = argb
+                SettingsPreferences.setPreeditConfirmedColor(context, argb)
+                picking = false
+            },
+        )
     }
     HorizontalDivider(
         modifier = Modifier.padding(start = 16.dp),
@@ -1155,7 +1186,115 @@ private fun PreeditConfirmedColorSetting() {
     )
 }
 
-/** 拼音分隔符：空格（默认）或分词号 '，和候选栏右侧小按钮读写同一个设置。 */
+private fun colorToHsv(argb: Int): FloatArray =
+    FloatArray(3).also { android.graphics.Color.colorToHSV(argb or 0xFF000000.toInt(), it) }
+
+private fun hsvToArgb(hue: Float, saturation: Float, value: Float): Int =
+    android.graphics.Color.HSVToColor(floatArrayOf(
+        hue.coerceIn(0f, 360f), saturation.coerceIn(0f, 1f), value.coerceIn(0f, 1f)
+    )) or 0xFF000000.toInt()
+
+/** 自由选色调色盘：上面饱和度／明度方块，下面色相条；自己用 Compose 画，不引第三方库。 */
+@Composable
+private fun ConfirmedColorPickerDialog(
+    initial: Int,
+    themeColor: Color,
+    onDismiss: () -> Unit,
+    onConfirm: (Int) -> Unit,
+) {
+    val startArgb = initial.takeIf { it != SettingsPreferences.PREEDIT_CONFIRMED_FOLLOW_THEME } ?: themeColor.toArgb()
+    val startHsv = remember(startArgb) { colorToHsv(startArgb) }
+    var hue by remember(startArgb) { mutableStateOf(startHsv[0]) }
+    var saturation by remember(startArgb) { mutableStateOf(startHsv[1]) }
+    var value by remember(startArgb) { mutableStateOf(startHsv[2]) }
+    val currentArgb = hsvToArgb(hue, saturation, value)
+    val hueColor = Color(hsvToArgb(hue, 1f, 1f))
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("选择颜色") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                // 饱和度／明度方块：横向白→纯色相，纵向透明→黑。
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(170.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .pointerInput(Unit) {
+                            detectTapGestures { pos ->
+                                saturation = (pos.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                value = (1f - pos.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            }
+                        }
+                        .pointerInput(Unit) {
+                            fun update(pos: Offset) {
+                                saturation = (pos.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                value = (1f - pos.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            }
+                            detectDragGestures(
+                                onDragStart = { update(it) },
+                                onDrag = { change, _ -> change.consume(); update(change.position) },
+                            )
+                        }
+                        .testTag("preedit-confirmed-color-sv")
+                ) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        drawRect(brush = Brush.horizontalGradient(listOf(Color.White, hueColor)))
+                        drawRect(brush = Brush.verticalGradient(listOf(Color.Transparent, Color.Black)))
+                        val cx = saturation * size.width
+                        val cy = (1f - value) * size.height
+                        drawCircle(Color.White, radius = 10.dp.toPx(), center = Offset(cx, cy), style = Stroke(2.dp.toPx()))
+                        drawCircle(Color(currentArgb), radius = 8.dp.toPx(), center = Offset(cx, cy))
+                    }
+                }
+                // 色相条。
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(28.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .pointerInput(Unit) {
+                            fun update(pos: Offset) {
+                                hue = (pos.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f) * 360f
+                            }
+                            detectTapGestures { update(it) }
+                        }
+                        .pointerInput(Unit) {
+                            fun update(pos: Offset) {
+                                hue = (pos.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f) * 360f
+                            }
+                            detectDragGestures(
+                                onDragStart = { update(it) },
+                                onDrag = { change, _ -> change.consume(); update(change.position) },
+                            )
+                        }
+                        .testTag("preedit-confirmed-color-hue")
+                ) {
+                    val rainbow = listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red)
+                    drawRect(brush = Brush.horizontalGradient(rainbow))
+                    val r = size.height / 2f - 2.dp.toPx()
+                    val cx = ((hue / 360f) * size.width).coerceIn(r, size.width - r)
+                    drawCircle(Color.White, radius = r, center = Offset(cx, size.height / 2f), style = Stroke(2.5.dp.toPx()))
+                    drawCircle(hueColor, radius = r - 2.dp.toPx(), center = Offset(cx, size.height / 2f))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(
+                        Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Color(currentArgb))
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                    )
+                    Text(String.format("#%06X", 0xFFFFFF and currentArgb), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onConfirm(currentArgb) }) { Text("确定") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
+}
+
+/** 拼音分隔符：空格（默认）或分词号 '，只在设置里切换（12-18 他：去掉候选栏右侧小按钮，仅保留设置内可调）。 */
 @Composable
 private fun PreeditSeparatorSetting() {
     val context = LocalContext.current
@@ -1168,7 +1307,7 @@ private fun PreeditSeparatorSetting() {
     ) {
         Text("拼音分隔符", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
         Text(
-            "音节之间用空格（ni hao）还是分词号（ni'hao）隔开；打字时候选栏右边也有小按钮可随时切换。只改显示",
+            "音节之间用空格（ni hao）还是分词号（ni'hao）隔开。只改候选栏里的显示，不动编码",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)

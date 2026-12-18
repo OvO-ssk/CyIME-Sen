@@ -551,6 +551,9 @@ fun CandidateBar(
         SettingsPreferences.INPUT_TEXT_CANDIDATE_BAR) glidePreviewText else ""
     val preeditText = listOf(existingPreedit, strokePreedit, visibleGlidePreview)
         .filter { it.isNotBlank() }.joinToString(" ")
+    // 九键左侧选中拼音（如左栏点选「cui」）后，气泡/拼音行里那段已选拼音也要按已确认颜色显示（12-18 他）。
+    val preeditConfirmedLength = chineseCandidates?.confirmedPinyin?.takeIf { it.isNotEmpty() }
+        ?.let { t9SelectedPinyinDisplayEnd(it, preeditText) } ?: 0
     // 编码只显示在选中的一处：显示在输入框时不再另浮拼音气泡，但正在输入辅助码/声调（辅 …）或笔画筛选（strokePreedit 不空）时仍在顶部预编辑区显示状态。
     val showPreedit = showPreeditPreview && showInputTextRow && preeditText.isNotEmpty()
     // 分体时工具栏和候选栏也分到中缝两侧；剪贴板预览与自动填充建议仍是整条。
@@ -640,7 +643,7 @@ fun CandidateBar(
         Box(Modifier.fillMaxWidth().height(stripRowHeight).glassTextHalo(textSurface?.halo).testTag("preedit-strip-row")) {
             if (stripInRow && pinyinTabMode) {
                 androidx.compose.runtime.CompositionLocalProvider(LocalPreeditToneText provides toneText) {
-                    val (label, corrected) = preeditLineLabel(state, preeditText, protectedVisuals.textColor, protectedVisuals.accentColor, preeditConfirmedBase)
+                    val (label, corrected) = preeditLineLabel(state, preeditText, protectedVisuals.textColor, protectedVisuals.accentColor, preeditConfirmedBase, preeditConfirmedLength)
                     PreeditStripRow(LocalPreeditToneText.current?.let { label.withSameLengthText(it) } ?: label,
                         protectedVisuals.textColor,
                         if (wordTopMode) SettingsPreferences.PREEDIT_ALIGN_LEFT else previewPrefs.preeditAlign,
@@ -666,7 +669,8 @@ fun CandidateBar(
             // 气泡：默认；选了小签但悬浮键盘转了角度时也用气泡（「候选栏左侧」11-20 他要求去掉）。
             PreeditBubbleHost(showPreedit && (!previewPrefs.preeditOnTopLine || tabRotated)) { hidden ->
                 PreeditPreview(preeditText, protectedVisuals, onEditPreedit,
-                    floatingPreeditColor(themeSurface, visuals.preeditBackgroundColor), hidden, previewPrefs.preeditAlign)
+                    floatingPreeditColor(themeSurface, visuals.preeditBackgroundColor), hidden, previewPrefs.preeditAlign,
+                    preeditConfirmedLength)
             }
             // 整行排进了上面那一行时不再另弹小窗；字顶显示（12-17 他：拼音栏不该出现）也不另弹浮窗，
             // 拼音只画在候选栏内部候选字上方那一小行。
@@ -675,7 +679,7 @@ fun CandidateBar(
                 val tabColor = preeditTabColor(themeSurface)
                 val tabText = readableThemeText(protectedVisuals.textColor, tabColor.copy(alpha = 1f))
                 val (tabLabel, corrected) = preeditLineLabel(state, preeditText, tabText, protectedVisuals.accentColor,
-                    readableThemeText(preeditConfirmedBase, tabColor.copy(alpha = 1f)))
+                    readableThemeText(preeditConfirmedBase, tabColor.copy(alpha = 1f)), preeditConfirmedLength)
                 PreeditTab(LocalPreeditToneText.current?.let { tabLabel.withSameLengthText(it) } ?: tabLabel,
                     tabText, tabColor, previewPrefs.preeditStyle, previewPrefs.preeditAlign, horizontalPadding, cardTopCorner,
                     with(LocalDensity.current) { barWidthPx.toDp() }, onEditPreedit, hidden, corrected)
@@ -692,7 +696,7 @@ fun CandidateBar(
                     Modifier.clickable(onClickLabel = "编辑拼音", onClick = { onEditPreedit(null) }) else Modifier)
                 .padding(horizontal = 4.dp).testTag("preedit-line"), contentAlignment = Alignment.BottomStart) {
                 if (showPreedit) {
-                    val (label, corrected) = preeditLineLabel(state, preeditText, lineColor, protectedVisuals.accentColor, preeditConfirmedBase)
+                    val (label, corrected) = preeditLineLabel(state, preeditText, lineColor, protectedVisuals.accentColor, preeditConfirmedBase, preeditConfirmedLength)
                     Text(toneText?.let { label.withSameLengthText(it) } ?: label,
                         color = lineColor, fontSize = lineSize, lineHeight = lineSize, maxLines = 1,
                         // 长句只露出正在打的结尾。
@@ -855,7 +859,7 @@ fun CandidateBar(
             }
             if (wordTopLeftFallback) {
                 // 字太大放不下顶部一行时退回候选栏左侧（11-19 版）：拼音照样在键盘里，点一下打开编辑。
-                val (label, _) = preeditLineLabel(state, preeditText, protectedVisuals.textColor, protectedVisuals.accentColor, preeditConfirmedBase)
+                val (label, _) = preeditLineLabel(state, preeditText, protectedVisuals.textColor, protectedVisuals.accentColor, preeditConfirmedBase, preeditConfirmedLength)
                 Box(Modifier.widthIn(max = minOf(108.dp, toolbarRowWidth * 0.32f)).height(44.dp)
                     .then(if (onEditPreedit == null) Modifier else Modifier.clickable(onClickLabel = "编辑拼音", onClick = { onEditPreedit(null) }))
                     .padding(horizontal = 4.dp).testTag("inline-preedit"), contentAlignment = Alignment.CenterStart) {
@@ -1113,24 +1117,6 @@ fun CandidateBar(
             // 「经典」开了左右滑也照旧放 ▾/▴，滑只是多一种展开办法（11-23）。别的宿主（没有「<」时）右边放「清空」，这时不再放收起。
             val rightClearShown = !candidatePageExpanded && displayAssociation.isNotEmpty() &&
                 callbacks.onClearAssociation != null && callbacks.onCancelInput == null
-            // 拼音分隔符切换（12-18 他）：打字时候选栏右边一个小按钮（像「辅」那样），
-            // 在「用空格分隔」和「用 ' 分隔」之间切换；拼音里有分隔符时才显示，切换到哪边记在设置里。
-            val preeditHasSeparator = state is CandidateBarState.ChineseCandidates &&
-                preeditText.any { it == ' ' || it == '\'' }
-            if (preeditHasSeparator) {
-                PreeditSeparatorChip(
-                    apostrophe = previewPrefs.preeditSeparatorApostrophe,
-                    onClick = {
-                        SettingsPreferences.setPreeditSeparatorApostrophe(context, !previewPrefs.preeditSeparatorApostrophe)
-                    },
-                    accentColor = protectedVisuals.accentColor,
-                    textColor = protectedVisuals.textColor,
-                    restingFill = edgeButtonFill,
-                    pressedFill = edgePressedFill,
-                    slotWidth = edgeSlot,
-                    cornerRadius = edgeCorner,
-                )
-            }
             if (auxCodeShown && onAuxCode != null && state !is CandidateBarState.Idle) {
                 AuxCodeBarChip(
                     opened = auxCodeOpen,
@@ -1178,43 +1164,6 @@ fun CandidateBar(
         }
     }
     }
-    }
-}
-
-@Composable
-private fun PreeditSeparatorChip(
-    apostrophe: Boolean,
-    onClick: () -> Unit,
-    accentColor: Color,
-    textColor: Color,
-    restingFill: Color,
-    pressedFill: Color,
-    slotWidth: androidx.compose.ui.unit.Dp?,
-    cornerRadius: androidx.compose.ui.unit.Dp?,
-) {
-    val scale = LocalCandidateSizeFactor.current
-    KeyboardToolbarButton(
-        onClick = onClick,
-        background = pressedFill,
-        modifier = Modifier
-            .testTag("preedit-separator-toggle")
-            .semantics {
-                role = Role.Button
-                contentDescription = if (apostrophe) "拼音分隔符：分词号，点一下改成空格" else "拼音分隔符：空格，点一下改成分词号"
-            },
-        restingFill = if (apostrophe) accentColor.copy(alpha = 0.22f) else restingFill,
-        slotWidth = slotWidth,
-        cornerRadius = cornerRadius,
-        continuousPill = true,
-    ) {
-        Text(
-            text = if (apostrophe) "'" else "空",
-            color = if (apostrophe) accentColor else textColor,
-            fontSize = ((if (apostrophe) 18f else 13f) * scale).sp,
-            fontWeight = if (apostrophe) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
-            softWrap = false,
-        )
     }
 }
 
@@ -1728,9 +1677,29 @@ internal fun preeditConfirmedEnd(text: String): Int {
     return end
 }
 
-/** 把已确认（已选定）的那段拼音/文字套上 [color]，和后面没选定的拼音分开（12-18 他，参考图里的蓝字）。 */
-internal fun AnnotatedString.withConfirmedPreeditColor(color: Color): AnnotatedString {
-    val end = preeditConfirmedEnd(text)
+/**
+ * 九键左选拼音后（12-18 他：在左侧选中拼音时，气泡内拼音也要有效果），在显示文本 [display] 里找到那段已选拼音的末尾。
+ * [selected] 是引擎编码开头连续的已选拼音字母（如 "cui"，多个已选时拼在一起）；显示文本里跳过前面的已确认汉字和分隔符，
+ * 逐个字母对上；对不上（双拼显示、纠错读音等）返回 0，不乱涂。
+ */
+internal fun t9SelectedPinyinDisplayEnd(selected: String, display: String): Int {
+    if (selected.isEmpty() || display.isEmpty()) return 0
+    var matched = 0
+    var i = 0
+    while (i < display.length && matched < selected.length) {
+        val c = display[i]
+        if (com.kingzcheung.xime.rime.isPreeditLetter(c)) {
+            if (!c.equals(selected[matched], ignoreCase = true)) return 0
+            matched++
+        }
+        i++
+    }
+    return if (matched == selected.length) i else 0
+}
+
+/** 把已确认（已选定）的那段拼音/文字套上 [color]，和后面没选定的拼音分开（12-18 他，参考图里的蓝字）；[confirmedEnd] 是九键已选拼音的末尾。 */
+internal fun AnnotatedString.withConfirmedPreeditColor(color: Color, confirmedEnd: Int = 0): AnnotatedString {
+    val end = maxOf(preeditConfirmedEnd(text), confirmedEnd).coerceAtMost(text.length)
     if (end <= 0 || !color.isSpecified) return this
     return androidx.compose.ui.text.buildAnnotatedString {
         append(this@withConfirmedPreeditColor)
@@ -1775,12 +1744,12 @@ internal val LocalPreeditStripRow = androidx.compose.runtime.staticCompositionLo
 /** 小签、整行里显示的拼音：首选是纠错来的就显示纠正后的读音（改动的字母标红），否则是拼音（拖选的那段标出来）。第二个值：是不是纠错。 */
 @Composable
 private fun preeditLineLabel(state: CandidateBarState, preeditText: String, textColor: Color,
-    accentColor: Color, confirmedColor: Color): Pair<androidx.compose.ui.text.AnnotatedString, Boolean> {
+    accentColor: Color, confirmedColor: Color, confirmedLength: Int = 0): Pair<androidx.compose.ui.text.AnnotatedString, Boolean> {
     val highlighted = (state as? CandidateBarState.ChineseCandidates)?.let { it.candidates.getOrNull(it.highlightIndex) }
     val corrected = highlighted?.let { LocalPreeditLineCorrections.current[it] }.orEmpty()
     return if (corrected.isNotEmpty()) correctionAnnotatedString(corrected, textColor, LocalCorrectionFullScheme.current) to true
         else sentenceSelectionText(preeditText, LocalSentenceSelection.current.value, accentColor)
-            .withConfirmedPreeditColor(confirmedColor) to false
+            .withConfirmedPreeditColor(confirmedColor, confirmedLength) to false
 }
 
 /**
@@ -2221,20 +2190,22 @@ private fun PreeditPreview(text: String, visuals: CandidateBarVisuals, onEdit: (
     /** 编码清空、窗口留着等下一个词：气泡画成全透明，不能点、不接触摸，模糊也同时调成全透明（见 [PreeditBubbleHost]）。 */
     hidden: Boolean = false,
     /** 靠左（默认，和原来一样）、居中、靠右（用户 11-21：四种样式都能选左中右）。 */
-    align: String = SettingsPreferences.PREEDIT_ALIGN_LEFT) {
+    align: String = SettingsPreferences.PREEDIT_ALIGN_LEFT,
+    /** 已确认（含九键左选的拼音）在显示文本里到哪结束，用来上已确认颜色（12-18 他）。 */
+    confirmedEnd: Int = 0) {
     val density = LocalDensity.current
     // 放大后的候选栏里 dp 变大了，按屏宽限宽要换回同样的像素宽度。
     val screenWidth = (LocalConfiguration.current.screenWidthDp / LocalCandidateBarScale.current).dp
-    // 气泡大小（12-18 他：10%~100%，默认 100%）：整个气泡一起缩，靠左／中／右同样处理。
+    // 气泡大小（12-18 他：30%~100%，默认 100%）：整个气泡一起缩，靠左／中／右同样处理。
     val bubbleScale = LocalKeyboardInputPreferences.current.preeditBubbleSize.takeIf { it.isFinite() }
-        ?.coerceIn(0.1f, 1f) ?: 1f
+        ?.coerceIn(0.3f, 1f) ?: 1f
     // 气泡离屏幕左右边的距离按图收窄到 2.5dp（12-18），离键盘顶仍是 2dp（图里 4px≈2dp）。
     val margin = with(density) { 2.5.dp.roundToPx() }
     val gap = with(density) { 2.dp.roundToPx() }
     val rotation = LocalFloatingKeyboardRotation.current
     if (isFloatingRotated(rotation)) {
         RotatedPreeditPreview(text, visuals, onEdit.takeUnless { hidden }, rotation, gap, screenWidth, bubbleColor,
-            if (hidden) HiddenPreeditBubble else Modifier, hidden, bubbleScale)
+            if (hidden) HiddenPreeditBubble else Modifier, hidden, bubbleScale, confirmedEnd)
         return
     }
     // 气泡在键盘外面（上方），键盘的玻璃模糊盖不到它：开玻璃时给气泡单独垫一块同样的实时模糊（用户反馈 10-31
@@ -2299,7 +2270,7 @@ private fun PreeditPreview(text: String, visuals: CandidateBarVisuals, onEdit: (
             PreeditLabel(text, visuals, edit.takeUnless { hidden }, Modifier.widthIn(max = maxWidth)
                 .then(if (hidden) HiddenPreeditBubble else Modifier),
                 solidBackground = bubbleColor, maxLines = PREEDIT_BUBBLE_MAX_LINES, hidden = hidden,
-                bubbleScale = bubbleScale)
+                bubbleScale = bubbleScale, confirmedEnd = confirmedEnd)
         }
     }
 }
@@ -2328,10 +2299,12 @@ private fun PreeditStableWindow(align: String, maxWidthPx: Int, stepPx: Int,
     Box(if (fixed) with(density) { Modifier.size(windowWidth.toDp(), windowHeight.toDp()) } else Modifier,
         propagateMinConstraints = true) {
         androidx.compose.ui.layout.Layout(content) { measurables, constraints ->
+            // 高度放开量（12-18 他：调大气泡大小时有时「腰斩」）：原来按窗口旧高给上界，气泡变大时被旧高截住，
+            // 量出来的 childHeight 永远超不过旧高，窗口也就永远长不高，文字被气泡圆角裁掉一半。
+            // 宽度仍按最大可用宽（超长拼音要折行），高度量出自然高度后窗口只放不收地跟着长。
             val child = measurables.firstOrNull()?.measure(androidx.compose.ui.unit.Constraints(
                 maxWidth = maxOf(maxWidthPx, 1),
-                maxHeight = if (constraints.hasBoundedHeight) maxOf(constraints.maxHeight, windowHeight, 1)
-                    else androidx.compose.ui.unit.Constraints.Infinity))
+                maxHeight = androidx.compose.ui.unit.Constraints.Infinity))
             val childWidth = child?.width ?: 0
             val childHeight = child?.height ?: 0
             val width = if (constraints.hasFixedWidth) constraints.maxWidth else childWidth
@@ -2726,7 +2699,7 @@ internal fun PreeditBubbleBlurAt(
 @Composable
 private fun RotatedPreeditPreview(text: String, visuals: CandidateBarVisuals, onEdit: ((Int?) -> Unit)?,
     rotation: Float, gap: Int, screenWidth: androidx.compose.ui.unit.Dp, bubbleColor: Color,
-    labelModifier: Modifier = Modifier, hidden: Boolean = false, bubbleScale: Float = 1f) {
+    labelModifier: Modifier = Modifier, hidden: Boolean = false, bubbleScale: Float = 1f, confirmedEnd: Int = 0) {
     val labelSize = remember { IntArray(2) }
     val positionProvider = remember(rotation, gap) {
         object : PopupPositionProvider {
@@ -2756,7 +2729,7 @@ private fun RotatedPreeditPreview(text: String, visuals: CandidateBarVisuals, on
             PreeditLabel(text, visuals, onEdit, Modifier.widthIn(max = screenWidth - 16.dp)
                 .then(labelModifier),
                 solidBackground = bubbleColor, maxLines = PREEDIT_BUBBLE_MAX_LINES, hidden = hidden,
-                bubbleScale = bubbleScale)
+                bubbleScale = bubbleScale, confirmedEnd = confirmedEnd)
         }
     }
 }
@@ -2794,14 +2767,16 @@ internal fun PreeditLabel(text: String, visuals: CandidateBarVisuals,
     solidBackground: Color? = null,
     /** 大于 1 时放不下就折行，最多这么多行，再多在里面上下滚。 */
     maxLines: Int = 1, hidden: Boolean = false,
-    /** 键盘上方气泡的大小（0.1~1，默认 1）：字、内边距、圆角一起按比例缩放（12-18 他：气泡大小可调）。 */
-    bubbleScale: Float = 1f) {
+    /** 键盘上方气泡的大小（0.3~1，默认 1）：字、内边距、圆角一起按比例缩放（12-18 他：气泡大小可调，范围 30%~100%）。 */
+    bubbleScale: Float = 1f,
+    /** 已确认（含九键左选的拼音）在 [text] 里到哪结束（不带折行零宽空格的坐标），见 [t9SelectedPinyinDisplayEnd]。 */
+    confirmedEnd: Int = 0) {
     // 窗口等待复用期间已不可见：跳过滚动状态、文本排版与字符测量，只绘制最小透明占位以减少 RenderThread 开销。
     if (hidden) {
         Spacer(modifier.size(1.dp))
         return
     }
-    val scale = bubbleScale.takeIf { it.isFinite() }?.coerceIn(0.1f, 1f) ?: 1f
+    val scale = bubbleScale.takeIf { it.isFinite() }?.coerceIn(0.3f, 1f) ?: 1f
     val scrollState = rememberScrollState()
     // The input preview must expose newly typed syllables once it reaches the available width.
     // A manual scroll remains untouched until the text or viewport changes.
@@ -2852,7 +2827,11 @@ internal fun PreeditLabel(text: String, visuals: CandidateBarVisuals,
                 preeditWithCaret(displayText, visuals.accentColor, textColor, visuals.selectedTextColor, caretAlpha))
             (toneText?.let { plainAnnotated.withSameLengthText(it) } ?: plainAnnotated)
                 .withDrawnStrokes(drawStrokes)
-        }).withConfirmedPreeditColor(confirmedColor)
+        }).withConfirmedPreeditColor(confirmedColor,
+            // 折行时在分隔符后垫了零宽空格，已确认末尾的坐标跟着往后挪。
+            if (confirmedEnd > 0 && maxLines > 1 && '\'' in shownText)
+                confirmedEnd + shownText.take(confirmedEnd.coerceIn(0, shownText.length)).count { it == '\'' }
+            else confirmedEnd)
         val strokeContent = strokeInlineContent(textColor)
         // 气泡（实底）：去掉字体自带的上下 padding、行高按字号 1.15 倍算，气泡高度跟着字走，不再虚厚。
         val textStyle = if (solidBackground != null) LocalTextStyle.current.copy(
