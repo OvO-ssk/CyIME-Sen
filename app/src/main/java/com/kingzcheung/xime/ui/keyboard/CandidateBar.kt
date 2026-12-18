@@ -678,7 +678,7 @@ fun CandidateBar(
             PreeditBubbleHost(showPreedit && (!previewPrefs.preeditOnTopLine || tabRotated)) { hidden ->
                 PreeditPreview(preeditText, protectedVisuals, onEditPreedit,
                     floatingPreeditColor(themeSurface, visuals.preeditBackgroundColor), hidden, previewPrefs.preeditAlign,
-                    preeditConfirmedLength)
+                    preeditConfirmedLength, horizontalPadding)
             }
             // 整行排进了上面那一行时不再另弹小窗；字顶显示（12-17 他：拼音栏不该出现）也不另弹浮窗，
             // 拼音只画在候选栏内部候选字上方那一小行。
@@ -2203,7 +2203,9 @@ private fun PreeditPreview(text: String, visuals: CandidateBarVisuals, onEdit: (
     /** 靠左（默认，和原来一样）、居中、靠右（用户 11-21：四种样式都能选左中右）。 */
     align: String = SettingsPreferences.PREEDIT_ALIGN_LEFT,
     /** 已确认（含九键左选的拼音）在显示文本里到哪结束，用来上已确认颜色（12-18 他）。 */
-    confirmedEnd: Int = 0) {
+    confirmedEnd: Int = 0,
+    /** 候选栏内容列的左右内边距：气泡宿主在它里面，锚点左边带着这段，摆位置时要退回到窗口/卡片边缘。 */
+    barPadding: androidx.compose.ui.unit.Dp = 8.dp) {
     val density = LocalDensity.current
     // 放大后的候选栏里 dp 变大了，按屏宽限宽要换回同样的像素宽度。
     val screenWidth = (LocalConfiguration.current.screenWidthDp / LocalCandidateBarScale.current).dp
@@ -2213,6 +2215,7 @@ private fun PreeditPreview(text: String, visuals: CandidateBarVisuals, onEdit: (
     // 气泡彻底贴边（12-19 他：上一版 2.5dp→1dp 看不出「左移」）：左右留 0dp、离键盘顶仍 1dp。
     val margin = 0
     val gap = with(density) { 1.dp.roundToPx() }
+    val anchorPadPx = with(density) { barPadding.roundToPx() }
     val rotation = LocalFloatingKeyboardRotation.current
     if (isFloatingRotated(rotation)) {
         RotatedPreeditPreview(text, visuals, onEdit.takeUnless { hidden }, rotation, gap, screenWidth, bubbleColor,
@@ -2235,23 +2238,23 @@ private fun PreeditPreview(text: String, visuals: CandidateBarVisuals, onEdit: (
     // 开着翻译栏、工具面板时摆到它们上面，不压在上面（见 [LocalPreeditPopupLiftPx]）。
     val lift = LocalPreeditPopupLiftPx.current
     // 气泡默认贴着键盘左边（用户 10-20 要求恢复）：不跟光标，所有应用位置一样；11-21 起可选居中、靠右。
-    val positionProvider = remember(margin, gap, align, lift) {
+    val positionProvider = remember(margin, gap, align, lift, anchorPadPx) {
         object : PopupPositionProvider {
             override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize,
                 layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
-                // 全宽键盘时锚点可能带着候选栏内边距（之前按 anchorBounds.left 起算，改 margin 看不出左移）；
-                // 12-19 他「气泡左移未生效」：宽度占满窗口时左边直接按窗口 0 算，真正贴到屏幕边；
-                // 悬浮、居中窄键盘仍按键盘/卡片自己的左边对齐。
-                val fullWidth = anchorBounds.width >= windowSize.width
-                val leftEdge = if (fullWidth) 0 else anchorBounds.left
-                val rightEdge = if (fullWidth) windowSize.width else anchorBounds.right
+                // 12-19 他「气泡左移仍未生效」的真正原因：气泡挂在候选栏内容列里，这个列带着左右 horizontalPadding，
+                // 锚点 bounds 是从内边距之后算起的（同 PreeditTab 的 shift）。上一版只改 margin 为 0，左移被
+                // anchorBounds.left 的 8dp 内边距吃掉了；这里退回内边距：全宽键盘左边缘正好是窗口 0，
+                // 悬浮窄键盘仍对齐键盘卡片自己的边缘。居中/靠右也按退回后的左右边算。
+                val width = minOf(windowSize.width, rootWidthPx() ?: windowSize.width)
+                val leftEdge = (anchorBounds.left - anchorPadPx).coerceIn(0, width)
+                val rightEdge = (anchorBounds.right + anchorPadPx).coerceIn(leftEdge, width)
                 val x = when (align) {
                     SettingsPreferences.PREEDIT_ALIGN_CENTER -> leftEdge + ((rightEdge - leftEdge) - popupContentSize.width) / 2
                     SettingsPreferences.PREEDIT_ALIGN_RIGHT -> rightEdge - popupContentSize.width
                     else -> leftEdge
                 }
                 // 弹窗量到的窗口可能比输入法窗口宽：右边按两者里窄的那个收，气泡整块留在屏幕里。
-                val width = minOf(windowSize.width, rootWidthPx() ?: windowSize.width)
                 return IntOffset(
                     x.coerceIn(margin,
                         (width - popupContentSize.width - margin).coerceAtLeast(margin)),
