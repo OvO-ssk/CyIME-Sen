@@ -2199,8 +2199,8 @@ private fun PreeditPreview(text: String, visuals: CandidateBarVisuals, onEdit: (
     // 气泡大小（12-18 他：30%~100%，默认 100%）：整个气泡一起缩，靠左／中／右同样处理。
     val bubbleScale = LocalKeyboardInputPreferences.current.preeditBubbleSize.takeIf { it.isFinite() }
         ?.coerceIn(0.3f, 1f) ?: 1f
-    // 气泡再贴近屏幕左右边和键盘顶一些（12-19 他：「气泡再靠边缘一些」）：左右 1dp、离键盘顶 1dp。
-    val margin = with(density) { 1.dp.roundToPx() }
+    // 气泡彻底贴边（12-19 他：上一版 2.5dp→1dp 看不出「左移」）：左右留 0dp、离键盘顶仍 1dp。
+    val margin = 0
     val gap = with(density) { 1.dp.roundToPx() }
     val rotation = LocalFloatingKeyboardRotation.current
     if (isFloatingRotated(rotation)) {
@@ -2228,10 +2228,16 @@ private fun PreeditPreview(text: String, visuals: CandidateBarVisuals, onEdit: (
         object : PopupPositionProvider {
             override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize,
                 layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+                // 全宽键盘时锚点可能带着候选栏内边距（之前按 anchorBounds.left 起算，改 margin 看不出左移）；
+                // 12-19 他「气泡左移未生效」：宽度占满窗口时左边直接按窗口 0 算，真正贴到屏幕边；
+                // 悬浮、居中窄键盘仍按键盘/卡片自己的左边对齐。
+                val fullWidth = anchorBounds.width >= windowSize.width
+                val leftEdge = if (fullWidth) 0 else anchorBounds.left
+                val rightEdge = if (fullWidth) windowSize.width else anchorBounds.right
                 val x = when (align) {
-                    SettingsPreferences.PREEDIT_ALIGN_CENTER -> anchorBounds.left + (anchorBounds.width - popupContentSize.width) / 2
-                    SettingsPreferences.PREEDIT_ALIGN_RIGHT -> anchorBounds.right - popupContentSize.width
-                    else -> anchorBounds.left
+                    SettingsPreferences.PREEDIT_ALIGN_CENTER -> leftEdge + ((rightEdge - leftEdge) - popupContentSize.width) / 2
+                    SettingsPreferences.PREEDIT_ALIGN_RIGHT -> rightEdge - popupContentSize.width
+                    else -> leftEdge
                 }
                 // 弹窗量到的窗口可能比输入法窗口宽：右边按两者里窄的那个收，气泡整块留在屏幕里。
                 val width = minOf(windowSize.width, rootWidthPx() ?: windowSize.width)
