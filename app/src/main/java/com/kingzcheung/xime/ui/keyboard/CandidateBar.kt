@@ -2210,9 +2210,9 @@ private fun PreeditPreview(text: String, visuals: CandidateBarVisuals, onEdit: (
     // 气泡大小（12-18 他：30%~100%，默认 100%）：整个气泡一起缩，靠左／中／右同样处理。
     val bubbleScale = LocalKeyboardInputPreferences.current.preeditBubbleSize.takeIf { it.isFinite() }
         ?.coerceIn(0.3f, 1f) ?: 1f
-    // 气泡离屏幕左右边的距离按图收窄到 2.5dp（12-18），离键盘顶仍是 2dp（图里 4px≈2dp）。
-    val margin = with(density) { 2.5.dp.roundToPx() }
-    val gap = with(density) { 2.dp.roundToPx() }
+    // 气泡再贴近屏幕左右边和键盘顶一些（12-19 他：「气泡再靠边缘一些」）：左右 1dp、离键盘顶 1dp。
+    val margin = with(density) { 1.dp.roundToPx() }
+    val gap = with(density) { 1.dp.roundToPx() }
     val rotation = LocalFloatingKeyboardRotation.current
     if (isFloatingRotated(rotation)) {
         RotatedPreeditPreview(text, visuals, onEdit.takeUnless { hidden }, rotation, gap, screenWidth, bubbleColor,
@@ -2808,10 +2808,11 @@ internal fun PreeditLabel(text: String, visuals: CandidateBarVisuals,
     val fontSize = PreeditStyle.FontSize * scale
     val textColor = solidBackground?.let { readableThemeText(visuals.textColor, it.copy(alpha = 1f)) }
         ?: visuals.textColor.copy(alpha = if (visuals.opaqueComments) 1f else 0.9f)
-    // 已确认（已选定）的拼音/文字颜色：调色盘设了用设的，没设跟随主题的选中色；气泡里按底色调到看得清（12-18 他）。
+    // 已确认（已选定）的拼音/文字颜色：调色盘设了用设的，没设跟随主题的选中色。
+    // 气泡里原样用设定色，不再按底色调对比度（12-19 他：气泡里颜色像被底色叠加、和设定差很多；
+    // 小签/方块/整行/字顶都没问题，只有气泡之前多了一层 readableThemeText）。
     val confirmedPref = LocalKeyboardInputPreferences.current.preeditConfirmedColor
-    val confirmedBase = confirmedPref.takeIf { it != 0 }?.let { Color(it) } ?: visuals.selectedTextColor
-    val confirmedColor = solidBackground?.let { readableThemeText(confirmedBase, it.copy(alpha = 1f)) } ?: confirmedBase
+    val confirmedColor = confirmedPref.takeIf { it != 0 }?.let { Color(it) } ?: visuals.selectedTextColor
     // 半透明的气泡：后面是白是黑都按最坏情况算，拼音不够 4.5:1 时垫和候选栏玻璃同一种柔光托底。
     val halo = remember(textColor, solidBackground) { floatingPreeditHalo(textColor, solidBackground) }
     val tap = remember { PreeditTapPoint() }
