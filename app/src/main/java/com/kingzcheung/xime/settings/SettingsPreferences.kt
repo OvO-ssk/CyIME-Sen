@@ -737,39 +737,30 @@ object SettingsPreferences {
     fun setPreeditBubbleOpacity(context: Context, opacity: Float) =
         getPrefs(context).edit().putFloat(KEY_PREEDIT_BUBBLE_OPACITY, normalizePreeditBubbleOpacity(opacity)).apply()
     /**
-     * 拼音气泡大小（12-18 他）：10%~100%，按 10% 一档，默认 100% = 原样。
+     * 拼音气泡大小（12-18 他）：30%~100%，按 10% 一档，默认 100% = 原样（太小时字看不清，下限提到 30%）。
      * 整个气泡（拼音字、内边距、圆角）一起缩放，靠左、居中、靠右都按同一比例。
      */
     const val KEY_PREEDIT_BUBBLE_SIZE = "preedit_bubble_size"
     const val DEFAULT_PREEDIT_BUBBLE_SIZE = 1f
+    const val MIN_PREEDIT_BUBBLE_SIZE = 0.3f
     fun normalizePreeditBubbleSize(value: Float): Float =
-        if (!value.isFinite()) DEFAULT_PREEDIT_BUBBLE_SIZE else kotlin.math.round(value.coerceIn(0.1f, 1f) * 10f) / 10f
+        if (!value.isFinite()) DEFAULT_PREEDIT_BUBBLE_SIZE else kotlin.math.round(value.coerceIn(0.3f, 1f) * 10f) / 10f
     fun preeditBubbleSize(context: Context) =
         normalizePreeditBubbleSize(getPrefs(context).getFloat(KEY_PREEDIT_BUBBLE_SIZE, DEFAULT_PREEDIT_BUBBLE_SIZE))
     fun setPreeditBubbleSize(context: Context, size: Float) =
         getPrefs(context).edit().putFloat(KEY_PREEDIT_BUBBLE_SIZE, normalizePreeditBubbleSize(size)).apply()
     /**
      * 拼音气泡 / 小签 / 整行 / 字顶里，候选已确认（已选定、还留在编码前面）的拼音和文字颜色（12-18 他，
-     * 参考图里已确认的「盘里」是蓝的、后面没选的拼音是浅灰）。调色盘选预设色，存 ARGB；
+     * 参考图里已确认的「盘里」是蓝的、后面没选的拼音是浅灰）。设置里自由选色，存不透明 ARGB；
      * 0 = 跟随主题的选中色（默认），这时已确认部分也会和未选中的拼音区分开。
      */
     const val KEY_PREEDIT_CONFIRMED_COLOR = "preedit_confirmed_color"
     const val PREEDIT_CONFIRMED_FOLLOW_THEME = 0
-    /** 调色盘预设：0 是跟随主题，其余是 ARGB 颜色。 */
-    val PREEDIT_CONFIRMED_COLORS = listOf(
-        PREEDIT_CONFIRMED_FOLLOW_THEME,
-        0xFF1A73E8.toInt(),
-        0xFF00897B.toInt(),
-        0xFF2E9E5B.toInt(),
-        0xFFE8820C.toInt(),
-        0xFFE53935.toInt(),
-        0xFFD63384.toInt(),
-        0xFF8E44AD.toInt(),
-    )
     fun preeditConfirmedColor(context: Context): Int =
         getPrefs(context).getInt(KEY_PREEDIT_CONFIRMED_COLOR, PREEDIT_CONFIRMED_FOLLOW_THEME)
     fun setPreeditConfirmedColor(context: Context, argb: Int) {
-        getPrefs(context).edit().putInt(KEY_PREEDIT_CONFIRMED_COLOR, argb).apply()
+        val stored = if (argb == PREEDIT_CONFIRMED_FOLLOW_THEME) 0 else argb or 0xFF000000.toInt()
+        getPrefs(context).edit().putInt(KEY_PREEDIT_CONFIRMED_COLOR, stored).apply()
     }
     /**
      * 拼音分隔符显示（12-18 他）：默认空格（自动分割），可切换成分词号 '（图里 pi'pi'a'ba'b 那样）；

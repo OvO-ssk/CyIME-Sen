@@ -326,12 +326,21 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
         }
 
         engineInput = inputText
+        // 九键拼音左选拼音：编码开头连续的字母是已选定的拼音，标色用（12-18 他）；英文单词等其它九键方案不参与。
+        val t9PinyinScheme = com.kingzcheung.xime.settings.InputProfiles
+            .describe(service.uiState.value.currentSchemaId).scheme.let {
+                it == com.kingzcheung.xime.settings.InputScheme.PINYIN ||
+                    it == com.kingzcheung.xime.settings.InputScheme.DOUBLE_PINYIN
+            }
+        val confirmedT9Pinyin = if (isT9Schema && t9PinyinScheme)
+            com.kingzcheung.xime.rime.t9SelectedPinyinPrefix(inputText) else ""
         service.candidateState.value = service.candidateState.value.copy(
             traceEventId = composition.traceEventId,
             engineRevision = composition.engineRevision,
             // T9 保持合成显示态同源；非 T9 仅显示层用 preedit 回显，inputText 保留原始键入串
             inputText = if (isT9Schema) displayText else inputText,
             preeditText = displayText,
+            confirmedT9Pinyin = confirmedT9Pinyin,
             candidates = displayCandidates,
             candidateComments = displayComments,
             learnedCandidates = candidatesWithComments.filter { it.learned }.mapTo(HashSet()) { it.text },
@@ -492,10 +501,19 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
         }
 
         engineInput = result.inputText
+        // 九键拼音左选拼音：编码开头连续的字母是已选定的拼音，标色用（12-18 他）；英文单词等其它九键方案不参与。
+        val t9PinyinScheme = com.kingzcheung.xime.settings.InputProfiles
+            .describe(service.uiState.value.currentSchemaId).scheme.let {
+                it == com.kingzcheung.xime.settings.InputScheme.PINYIN ||
+                    it == com.kingzcheung.xime.settings.InputScheme.DOUBLE_PINYIN
+            }
+        val confirmedT9Pinyin = if (isT9Schema && t9PinyinScheme)
+            com.kingzcheung.xime.rime.t9SelectedPinyinPrefix(result.inputText) else ""
         service.candidateState.value = service.candidateState.value.copy(
             engineRevision = result.engineRevision,
             inputText = if (isT9Schema) displayText else result.inputText,
             preeditText = displayText,
+            confirmedT9Pinyin = confirmedT9Pinyin,
             candidates = displayCandidates,
             candidateComments = displayComments,
             learnedCandidates = candidatesWithComments.filter { it.learned }.mapTo(HashSet()) { it.text },

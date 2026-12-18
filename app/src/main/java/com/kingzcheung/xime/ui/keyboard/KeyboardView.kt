@@ -1888,7 +1888,7 @@ fun KeyboardView(
             val glossSwap = glossChinese &&
                 CandidateGlossary.swapHeld(shiftModeNow == com.kingzcheung.xime.viewmodel.ShiftMode.HELD)
             val candidateBarState = remember(
-                cs.candidates, cs.candidateComments, cs.inputText, cs.preeditText, cs.isComposing,
+                cs.candidates, cs.candidateComments, cs.inputText, cs.preeditText, cs.isComposing, cs.confirmedT9Pinyin,
                 cs.associationCandidates, cs.pendingEnglishText, cs.englishFirstCompletionPending, cs.isShowingRecentClipboard, cs.hasNextPage, cs.hasExpandedExtras,
                 cs.calculatorCandidates, handwritingCandidates, handwritingComments, showHandwritingCandidates,
                 railExpanded, expandedDataMode, isHandwritingPage, cs.smsVerificationCode, cs.clipboardImage, cs.clipboardExtractedCount,
@@ -1989,6 +1989,7 @@ fun KeyboardView(
                         hardwareHighlightIndex = hardwareCandidateHighlight,
                         associationHighlightIndex = cs.focusedT9AssociationIndex,
                         deletionRecovery = cs.isDeletionRecovery,
+                        confirmedPinyin = cs.confirmedT9Pinyin,
                     )
                 }
             }
