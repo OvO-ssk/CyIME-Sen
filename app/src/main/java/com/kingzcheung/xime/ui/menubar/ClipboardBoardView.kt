@@ -1404,7 +1404,9 @@ internal fun ClipboardBoardView(
                             RecordCard(card, fixedRecords,
                                 // Pins are one line; a recent picture follows 「图片高度」 (user 11-09), never
                                 // taller than part of the board, so a tall screenshot does not fill it.
-                                previewHeight = if (fixedRecords) ClipboardPinnedRowHeight
+                                // 紧凑布局里置顶的文字也走紧凑单行（34dp、上下 6dp）：原来固定成 40dp，里面卡片只有
+                                // 内容高 23dp、默认顶对齐，文字和按钮都压在行顶，没在行内居中（12-19 他）。
+                                previewHeight = if (fixedRecords && !(compactLayout && card is ClipboardCard.Text)) ClipboardPinnedRowHeight
                                     else if (card is ClipboardCard.Image && imageHeight == ClipboardImageHeight.LOW) pinnedHeight
                                     else null,
                                 // Lazy layout retains removed keyed items through fade-out. Keep one
