@@ -20,8 +20,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.geometry.CornerRadius
@@ -979,6 +979,9 @@ internal fun ClipboardBoardView(
                     val favorite = favoriteGroupId != null && groups.members[card.key] == favoriteGroupId
                     val itemExpanded = isText && expandedKey == card.key && !selecting
                     val swipeRevealed = revealedKey == card.key
+                    // 右侧常驻「搜索 + 展开」两个键（加右边 4dp 内距）：文字右侧要让出它们的位置，
+                    // 否则文字截断到这儿会和 🔍 叠在一起（12-18 他：🔍 与文字重叠，缩短截断为它让位）。
+                    val actionsReserve = if (isText && !selecting) with(cardDensity) { 48.sp.toDp() + 8.dp } else 0.dp
                     val context = LocalContext.current
                     val searchState = remember(card.key) { ClipboardSearchMenuState() }
                     // 左滑拉出三个快捷键：一块刚好放下三个 56dp 方块的宽度（用户 12-05 要求滑动距离短一些）。
@@ -1080,21 +1083,23 @@ internal fun ClipboardBoardView(
                         Box(Modifier.fillMaxWidth()
                             .drawWithContent {
                                 val x = swipeX
-                                if (x == 0f) {
-                                    drawContent()
-                                } else {
-                                    if (isText && !selecting) {
-                                        val top = -topOutsetPx
-                                        val bottom = (size.height - dividerPx).coerceAtLeast(top)
-                                        val cell = Path().apply {
-                                            addRoundRect(RoundRect(0f, top, size.width, bottom, bandCornerPx, bandCornerPx))
-                                        }
-                                        val movedCard = Path().apply {
-                                            addRoundRect(RoundRect(x, top, size.width + x, bottom, bandCornerPx, bandCornerPx))
-                                        }
-                                        val region = Path().apply { op(cell, movedCard, PathOperation.Difference) }
-                                        clipPath(region) {
-                                            val height = (bottom - top).coerceAtLeast(0f)
+                                // 露出的底色/三键只在真正滑开时画：归位动画最后两帧 |x| 不到半个像素，
+                                // 圆角矩形布尔差集在这种几乎重合的路径上容易退化，这一层直接收掉（卡片照常平移）。
+                                if (isText && !selecting && kotlin.math.abs(x) >= 0.5f) {
+                                    val top = -topOutsetPx
+                                    val bottom = (size.height - dividerPx).coerceAtLeast(top)
+                                    val height = (bottom - top).coerceAtLeast(0f)
+                                    val cell = Path().apply {
+                                        addRoundRect(RoundRect(0f, top, size.width, bottom, bandCornerPx, bandCornerPx))
+                                    }
+                                    val movedCard = Path().apply {
+                                        addRoundRect(RoundRect(x, top, size.width + x, bottom, bandCornerPx, bandCornerPx))
+                                    }
+                                    // 用两层裁剪（先裁到这一格，再把卡片占的区域挖掉）代替 Path.op 布尔差集（12-18）：
+                                    // 常规布局圆角 12dp，归位最后两帧两个圆角矩形几乎重合，Path.op 偶尔退化成异常路径，
+                                    // 那一帧露出的色带/按钮就会闪一下；紧凑布局圆角是 0 的直角矩形，所以一直正常。
+                                    clipPath(cell) {
+                                        clipPath(movedCard, ClipOp.Difference) {
                                             if (x > 0f) {
                                                 // 右滑收藏：星星黄只铺在卡片右移后空出来的那一块，文字靠左跟着卡片左边界裁。
                                                 drawRect(ClipboardFavoriteYellow, Offset(0f, top), Size(size.width, height))
@@ -1122,8 +1127,9 @@ internal fun ClipboardBoardView(
                                             }
                                         }
                                     }
-                                    withTransform({ translate(left = x) }) { this@drawWithContent.drawContent() }
                                 }
+                                // x 是否为 0 都走同一条平移绘制路径，归位最后一帧不再在两个绘制分支之间切换。
+                                withTransform({ translate(left = x) }) { this@drawWithContent.drawContent() }
                             }
                             .then(if (compact) Modifier else Modifier.clip(shape).background(cardBackground)
                                 .then(if (!highlighted && liquid) Modifier.liquidGlassEdge(clipboardCardCorner(previewHeight == ClipboardPinnedRowHeight))
@@ -1173,7 +1179,7 @@ internal fun ClipboardBoardView(
                                         selecting = selecting, keyboardFocused = keyboard?.active == true && card.key == focused,
                                         previewHeight = previewHeight, imageHeight = imageHeight, recordsHeightDp = stableRecordsHeight,
                                         favorite = favorite, transparent = isText && itemExpanded,
-                                        compact = compact,
+                                        compact = compact, trailingActions = actionsReserve,
                                         modifier = Modifier.fillMaxWidth(),
                                         onClick = {
                                             focusedKey = card.key
@@ -1693,6 +1699,8 @@ private fun ClipboardRecordCard(
     transparent: Boolean = false,
     /** 紧凑布局：一条一行、不画圆角边框和底色，只留内容（用户 12-06）。 */
     compact: Boolean = false,
+    /** 右端常驻操作键（搜索 + 展开）占的宽度，文字右留白至少让出这么多（12-18）。 */
+    trailingActions: Dp = 0.dp,
     onClick: () -> Unit, onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1772,8 +1780,8 @@ private fun ClipboardRecordCard(
                         .padding(start = textStart,
                             // 右侧只给 (ˇ) 留一点位置（作者加的「⋯」按钮已按用户 12-06 要求去掉，长按仍出菜单）。
                             end = when {
-                                compact -> 26.dp
-                                !selecting -> 16.dp
+                                compact -> if (trailingActions > 0.dp) trailingActions else 26.dp
+                                !selecting -> if (trailingActions > 0.dp) trailingActions else 16.dp
                                 pinned -> 26.dp
                                 else -> 8.dp
                             },
