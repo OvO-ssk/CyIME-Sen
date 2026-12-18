@@ -432,6 +432,8 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("拼音显示改正后的读音", candidates, candidatePage, "纠错 纠正 标红 红字 原始 打的字母 小标签 方块 整行 拼音"),
         SettingsSearchEntry("拼音气泡不透明度", candidates, candidatePage, "拼音 气泡 透明度 不透明度 透明 看不清 实底 浮条"),
         SettingsSearchEntry("气泡大小", candidates, candidatePage, "拼音 气泡 大小 缩放 尺寸 变小 太大 挡住 字号"),
+        SettingsSearchEntry("已确认的拼音和文字颜色", candidates, candidatePage, "拼音 颜色 调色盘 调色 已确认 已选定 选定 文字 区分 气泡 高亮", section = "拼音显示"),
+        SettingsSearchEntry("拼音分隔符", candidates, candidatePage, "分隔 分割 分词 撇号 空格 拼音 自动分割 手动分词", section = "拼音显示"),
         SettingsSearchEntry("每页候选词数", candidates, candidatePage, "候选数量 分页 每页 个数"),
         // 外观 › 按键效果
         SettingsSearchEntry("启用按键音", effect, SettingsRoutes.KeyEffect, "按键音 声音 音效 静音 打字声"),
