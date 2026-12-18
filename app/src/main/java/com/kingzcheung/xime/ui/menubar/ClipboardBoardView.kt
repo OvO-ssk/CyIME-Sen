@@ -1939,9 +1939,9 @@ private fun ClipboardRecordCard(
                                     pinned -> 26.dp
                                     else -> 8.dp
                                 },
-                                // 紧凑一条一行：上下各留一点，行高见 CompactClipboardRowHeight。
-                                top = if (compact && previewHeight == null) 10.dp else if (oneLine) 0.dp else 8.dp,
-                                bottom = if (compact && previewHeight == null) 10.dp else if (oneLine) 0.dp
+                                // 紧凑一条一行：上下只留一点（12-19 他：再紧凑些，上下 10dp 收到 6dp），行高见 CompactClipboardRowHeight。
+                                top = if (compact && previewHeight == null) 6.dp else if (oneLine) 0.dp else 8.dp,
+                                bottom = if (compact && previewHeight == null) 6.dp else if (oneLine) 0.dp
                                     else if (snippets.isNotEmpty()) 4.dp else 8.dp),
                         color = if (highlighted) colors.onSecondaryContainer else colors.onSurface,
                         fontSize = if (compact) 15.sp else 16.sp, lineHeight = if (compact) 21.sp else 23.sp,
@@ -2206,8 +2206,8 @@ private fun PinsFoldPill(label: String, expanded: Boolean, content: Color, modif
 /** One fixed height for a pinned record: a single line of text, or a thin strip of a picture. */
 internal val ClipboardPinnedRowHeight = 40.dp
 
-/** 紧凑布局一条文字的高度（用户 12-06）：一行字 + 上下各 10dp。 */
-internal val CompactClipboardRowHeight = 42.dp
+/** 紧凑布局一条文字的高度（用户 12-06）：一行字 + 上下各 6dp；12-19 他：再紧凑一些，42dp 收到 34dp。 */
+internal val CompactClipboardRowHeight = 34.dp
 /**
  * Cards sit just above the panel in the theme's own colors (dark panel → slightly lighter dark
  * card, light panel → slightly darker light card), instead of a fixed mid gray.
