@@ -1100,6 +1100,11 @@ internal fun ClipboardBoardView(
                     // 手势被自己打断（用户 12-06）。这里位移只在绘制阶段读，拖动不触发重组。
                     var swipeX by remember(card.key) { mutableFloatStateOf(0f) }
                     val settleJob = remember(card.key) { arrayOfNulls<Job>(1) }
+                    // 正在收敛的目标：同一个目标已经在跑就不再重启。
+                    // 右滑归位时 collapse() 带着手指速度起了弹簧，紧接着 revealedKey 变化让下面的
+                    // LaunchedEffect 又喊一次 settleTo(0f)；不拦住的话会把带初速度的动画掐掉重开，
+                    // 速度又被清零（12-20 他：顿感主要不是这里，但这里不拦，新换的初速度弹簧也会被废掉）。
+                    val settleTarget = remember(card.key) { arrayOfNulls<Float>(1) }
                     // 左滑露出的三个键：绘制和命中都走同一份动作，点条带和点按钮是同一件事。
                     val textCard = card as? ClipboardCard.Text
                     val pinAction = { onPinsChange(if (pinned) pins - card.key else pins + card.key) }
@@ -1117,6 +1122,8 @@ internal fun ClipboardBoardView(
                     // （不然松手前在往反方向甩，卡片会先顺着手指多走一截再回头）。
                     // 朝目标速度上限取 omega*|剩余距离|：临界阻尼下超过它就会冲过端点再弹回来。
                     fun settleTo(target: Float, releaseVelocity: Float = 0f) {
+                        if (settleJob[0]?.isActive == true && settleTarget[0] == target) return
+                        settleTarget[0] = target
                         settleJob[0]?.cancel()
                         val from = swipeX
                         val delta = target - from
@@ -1252,7 +1259,7 @@ internal fun ClipboardBoardView(
                                 onOffsetChange = {
                                     // 拖动接管时先掐掉还没跑完的回弹动画，保证同一时刻只有一个写者
                                     // （否则动画和手指各写一份，卡片会在两个位置之间来回跳）。
-                                    settleJob[0]?.cancel(); settleJob[0] = null
+                                    settleJob[0]?.cancel(); settleJob[0] = null; settleTarget[0] = null
                                     swipeX = it
                                 },
                                 onDraggingChange = {
