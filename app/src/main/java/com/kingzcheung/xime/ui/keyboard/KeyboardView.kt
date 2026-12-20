@@ -2010,12 +2010,20 @@ fun KeyboardView(
                 com.kingzcheung.xime.settings.DoublePinyinSchemes.find(state.currentSchemaId)
             }
             // 候选上方那行拼音不管「显示纠错标记」开没开都显示首选的纠正读音；候选旁边的只在开着时显示。
-            val allCorrectionMarks = remember(cs.correctedCandidates, correctionScheme, doublePinyinKeysShown) {
-                when {
+            val t9Layout = state.inputProfile.layout.kind == com.kingzcheung.xime.settings.LayoutKind.T9
+            val allCorrectionMarks = remember(cs.correctedCandidates, correctionScheme, doublePinyinKeysShown,
+                t9Layout, cs.candidates, cs.candidateComments) {
+                val marks = when {
                     correctionScheme == null || !doublePinyinKeysShown -> cs.correctedCandidates
-                    else -> cs.correctedCandidates.mapValues { (_, marks) ->
-                        com.kingzcheung.xime.rime.CorrectionMarks.doublePinyin(marks, correctionScheme)
+                    else -> cs.correctedCandidates.mapValues { (_, value) ->
+                        com.kingzcheung.xime.rime.CorrectionMarks.doublePinyin(value, correctionScheme)
                     }
+                }
+                // 九键的没纠错音节是按键数字：按候选注释换成字母读音，不然改正后的读音里会冒出数字（12-21 他）。
+                if (!t9Layout) marks else marks.mapValues { (text, value) ->
+                    val index = cs.candidates.indexOf(text)
+                    if (index < 0) value else com.kingzcheung.xime.rime.CorrectionMarks.t9Readings(
+                        value, cs.candidateComments.getOrElse(index) { "" })
                 }
             }
             val correctionMarks = if (correctionVisible) allCorrectionMarks else emptyMap()

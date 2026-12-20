@@ -24,6 +24,21 @@ sealed interface CorrectionMark {
 }
 
 object CorrectionMarks {
+    /**
+     * 九键的纠错标记里没被纠错的音节写的是按键数字（如 "64=ni 426=hao" 里没有 '=' 的段）：
+     * 显示改正后的读音时，把这些数字段换成候选注释里的字母读音（12-21 他：继续打字时拼音处出现数字）。
+     * 没有数字段、或注释的音节数对不上时不猜，原样返回。
+     */
+    fun t9Readings(marks: String, reading: String): String {
+        val syllables = marks.trim().split(' ').filter { it.isNotEmpty() }
+        if (syllables.none { '=' !in it && it.any(Char::isDigit) }) return marks
+        val letters = reading.trim().split(' ', '\'').filter { it.isNotEmpty() }
+        if (letters.size != syllables.size) return marks
+        return syllables.mapIndexed { index, syllable ->
+            if ('=' !in syllable && syllable.any(Char::isDigit)) letters[index] else syllable
+        }.joinToString(" ")
+    }
+
     /** The engine's typed side is already keys; its corrected side is dictionary pinyin. */
     fun doublePinyin(marks: String, scheme: com.kingzcheung.xime.settings.DoublePinyinScheme): String =
         marks.split(' ').joinToString(" ") { syllable ->
