@@ -1021,7 +1021,8 @@ private fun T9ActionColumn(
             .let { com.kingzcheung.xime.gloss.CandidateGlossary.isLoaded }
         if (!mergeZero) NineKeyButton(
             isTypingKey = !nextItem && !deleteOnly,
-            digit = "", letters = if (nextItem) "下一项" else "",
+            // 12-20 他：关了「空格上滑输入 0」后 0 键空白——delete 态只画图标不写字，其余状态（含没候选时）键面要写回「0」。
+            digit = "", letters = if (nextItem) "下一项" else if (deleteOnly) "" else "0",
             icon = when {
                 deleteOnly -> rememberVectorPainter(Icons.AutoMirrored.Filled.Backspace)
                 nextItem -> rememberVectorPainter(Icons.AutoMirrored.Filled.KeyboardArrowRight)
