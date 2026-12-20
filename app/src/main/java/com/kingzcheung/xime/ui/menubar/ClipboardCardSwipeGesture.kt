@@ -7,6 +7,7 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import kotlin.math.abs
 
 /**
@@ -30,9 +31,10 @@ internal fun Modifier.clipboardCardSwipe(
     startOffset: () -> Float,
     onOffsetChange: (Float) -> Unit,
     onDraggingChange: (Boolean) -> Unit,
+    /** 松手瞬间卡片横向速度 px/s：自动到底/归位按它接着走，避免松手时速度从手指速度突变到 0（12-20 他：速度不均匀发顿）。 */
+    onReveal: (velocity: Float) -> Unit,
     onFavorite: () -> Unit,
-    onReveal: () -> Unit,
-    onCollapse: () -> Unit,
+    onCollapse: (velocity: Float) -> Unit,
     /**
      * 已经拉出三个快捷键后，点在露出来的那一条上的回调，参数是这一条里的相对位置
      * （0 = 最左那个键，1 = 最右那个键）。
@@ -51,6 +53,8 @@ internal fun Modifier.clipboardCardSwipe(
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             val base = startOffset()
+            // 从按下就开始攒采样：很短的快划在越过触摸阈值后可能只剩一两个移动事件，只记那些算不出速度。
+            val velocityTracker = VelocityTracker().apply { addPosition(down.uptimeMillis, down.position) }
             val slop = viewConfiguration.touchSlop
             var dragging = false
             // 已经判定为横滑后就不再理会「事件被消费」：那一刻控制权已经在我们手上。
@@ -62,6 +66,7 @@ internal fun Modifier.clipboardCardSwipe(
                     if (event.changes.any { it.id != down.id && it.pressed }) break
                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
                     if (change.isConsumed && !owned) break
+                    velocityTracker.addPosition(change.uptimeMillis, change.position)
                     val totalX = change.position.x - down.position.x
                     val totalY = change.position.y - down.position.y
                     if (!owned) {
@@ -98,12 +103,13 @@ internal fun Modifier.clipboardCardSwipe(
                         finished = true
                         dragging = false
                         onDraggingChange(false)
+                        val releaseVelocity = velocityTracker.calculateVelocity().x
                         when {
-                            totalX < -revealThresholdPx -> onReveal()
+                            totalX < -revealThresholdPx -> onReveal(releaseVelocity)
                             // 已经拉出三个键的条目往右划，意思就是收回去，别再触发收藏。
-                            base < 0f && totalX > 0f -> onCollapse()
+                            base < 0f && totalX > 0f -> onCollapse(releaseVelocity)
                             totalX > favoriteThresholdPx -> onFavorite()
-                            else -> onCollapse()
+                            else -> onCollapse(releaseVelocity)
                         }
                         break
                     }
@@ -111,7 +117,7 @@ internal fun Modifier.clipboardCardSwipe(
             } finally {
                 // 半路被打断：把还露在外面的偏移收回去，别让它停在那里等下一次触摸跳变。
                 if (dragging) onDraggingChange(false)
-                if (owned && !finished) onCollapse()
+                if (owned && !finished) onCollapse(0f)
             }
         }
     }
