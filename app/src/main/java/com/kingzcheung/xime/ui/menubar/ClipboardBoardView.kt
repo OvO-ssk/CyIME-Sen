@@ -3,7 +3,9 @@ package com.kingzcheung.xime.ui.menubar
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -87,8 +89,16 @@ private data class ClipboardMenuAnchor(val bounds: Rect = Rect.Zero, val occupie
 internal fun clipboardCardCorner(oneLine: Boolean): Dp = if (oneLine) 10.dp else 12.dp
 /** 右滑收藏露出的底色：星星黄，配深棕字，深浅主题下都清楚。 */
 private val ClipboardFavoriteYellow = Color(0xFFFFC107)
-/** 剪贴板条左滑露出三键后自动归位的时长（12-17 他：单独放慢这一项，不改键盘面板共用动画）。 */
-private const val CLIPBOARD_SWIPE_SETTLE_MS = 320
+// 松手后自动到底/归位的弹簧（12-20 他）：不再用固定时长 + 前重后轻的缓动——
+// 那样左滑过阈值松手，前一两帧冲掉大半、后面拖着慢慢挪；右滑归位时手指还带着速度，
+// 动画却从 0 速重新起步，前几帧像被按停。改成临界阻尼弹簧并从松手速度接着走：
+// 起步速度与剩余距离一起决定时长，单调减速到端点；阻尼比 1 不冲过头（露出三键处不会多露一截）。
+private const val CLIPBOARD_SWIPE_STIFFNESS = 480f
+private val ClipboardSwipeSettleSpec = spring<Float>(
+    dampingRatio = 1f,
+    stiffness = CLIPBOARD_SWIPE_STIFFNESS,
+    visibilityThreshold = 0.5f,
+)
 
 // 左滑露出的三个快捷键底色：用户 12-06 指定色值（原色偏淡，蓝/橙/红都提了饱和度）。
 // 三个都带 FF 不透明前缀，压在文字条后面才不透出毛玻璃色。rgb/cmyk/hsv 对照见注释，改色只改这里。
@@ -1102,29 +1112,31 @@ internal fun ClipboardBoardView(
                     // 不会出现「收藏后再右滑变成又收藏一次、取消不掉」（用户 12-06）。
                     val favoriteNow by rememberUpdatedState(favorite)
                     val toggleFavorite by rememberUpdatedState(onToggleFavorite)
-                    // 自动归位（target == 0）单独用慢一点的缓动（12-17 他：滑别的条时前一条 180ms 弹回去像闪一下，
-                    // 这里单独放慢，不动键盘面板共用的动画）；拉出三键仍是原时长。
-                    // [CLIPBOARD_SWIPE_SETTLE_MS] 只影响这一处归位。
-                    fun settleTo(target: Float) {
+                    // 自动归位 / 拉出到底共用同一个临界阻尼弹簧（12-20 他：不再固定时长 tween）。
+                    // releaseVelocity 是松手瞬间手指的横向速度（px/s）：朝目标方向的接上，掉头的不接
+                    // （不然松手前在往反方向甩，卡片会先顺着手指多走一截再回头）。
+                    // 朝目标速度上限取 omega*|剩余距离|：临界阻尼下超过它就会冲过端点再弹回来。
+                    fun settleTo(target: Float, releaseVelocity: Float = 0f) {
                         settleJob[0]?.cancel()
+                        val from = swipeX
+                        val delta = target - from
+                        if (delta == 0f) { settleJob[0] = null; return }
+                        val direction = kotlin.math.sign(delta)
+                        val maxStartSpeed = kotlin.math.sqrt(CLIPBOARD_SWIPE_STIFFNESS) * kotlin.math.abs(delta)
+                        val startVelocity = direction * (releaseVelocity * direction).coerceIn(0f, maxStartSpeed)
                         settleJob[0] = scope.launch {
-                            val spec = if (target == 0f)
-                                androidx.compose.animation.core.tween<Float>(
-                                    CLIPBOARD_SWIPE_SETTLE_MS,
-                                    easing = com.kingzcheung.xime.ui.theme.CyMotion.Standard)
-                            else keyboardPanelMotion(true)
-                            androidx.compose.animation.core.animate(swipeX, target,
-                                animationSpec = spec) { value, _ -> swipeX = value }
+                            animate(from, target, initialVelocity = startVelocity,
+                                animationSpec = ClipboardSwipeSettleSpec) { value, _ -> swipeX = value }
                         }
                     }
-                    fun collapse() {
+                    fun collapse(releaseVelocity: Float = 0f) {
                         revealedKey = null
-                        settleTo(0f)
+                        settleTo(0f, releaseVelocity)
                     }
-                    fun reveal() {
+                    fun reveal(releaseVelocity: Float) {
                         expandedKey = null
                         revealedKey = card.key
-                        settleTo(-revealWidthPx)
+                        settleTo(-revealWidthPx, releaseVelocity)
                     }
                     // 展开功能条2、多选、弹菜单时这一条不能再滑：一旦关掉，把还露在外面的部分收回去。
                     val swipeEnabled = isText && !selecting && itemMenu == null && groupMenu == null &&
@@ -1250,8 +1262,8 @@ internal fun ClipboardBoardView(
                                     if (it && revealedKey != null && revealedKey != card.key) revealedKey = null
                                 },
                                 onFavorite = { toggleFavorite(card.key, !favoriteNow); collapse() },
-                                onReveal = { reveal() },
-                                onCollapse = { collapse() },
+                                onReveal = { reveal(it) },
+                                onCollapse = { collapse(it) },
                                 // 卡片位移只是绘制阶段的平移，布局位置没变，三个键的点击区仍然被卡片和
                                 // 卡片右侧的 (ˇ) 压着（用户 12-06：三个键没反应，删除键还和 (ˇ) 重合）。
                                 // 手势这边按露出来的条带自己判，判中就消费掉，两个都收不到。
