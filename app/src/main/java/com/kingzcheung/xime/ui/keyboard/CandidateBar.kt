@@ -617,6 +617,8 @@ fun CandidateBar(
         if (toneData == null || toneCandidate.isNullOrEmpty()) null
         else ({ text: String -> com.kingzcheung.xime.rime.PinyinTones.mark(text, toneCandidate, toneData) })
     }
+    // 纠错候选的改正读音（12-21 他：字顶/小标签/方块/整行都有，唯独气泡没有）：和小签等走同一份开关后的标记。
+    val bubbleCorrection = toneCandidate?.let { LocalPreeditLineCorrections.current[it] }.orEmpty()
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -670,7 +672,7 @@ fun CandidateBar(
             PreeditBubbleHost(showPreedit && (!previewPrefs.preeditOnTopLine || tabRotated)) { hidden ->
                 PreeditPreview(preeditText, protectedVisuals, onEditPreedit,
                     floatingPreeditColor(themeSurface, visuals.preeditBackgroundColor), hidden, previewPrefs.preeditAlign,
-                    preeditConfirmedLength, horizontalPadding)
+                    preeditConfirmedLength, horizontalPadding, correctionMarks = bubbleCorrection)
             }
             // 整行排进了上面那一行时不再另弹小窗；字顶显示（12-17 他：拼音栏不该出现）也不另弹浮窗，
             // 拼音只画在候选栏内部候选字上方那一小行。
@@ -2194,7 +2196,9 @@ private fun PreeditPreview(text: String, visuals: CandidateBarVisuals, onEdit: (
     /** 已确认（含九键左选的拼音）在显示文本里到哪结束，用来上已确认颜色（12-18 他）。 */
     confirmedEnd: Int = 0,
     /** 候选栏内容列的左右内边距：气泡宿主在它里面，锚点左边带着这段，摆位置时要退回到窗口/卡片边缘。 */
-    barPadding: androidx.compose.ui.unit.Dp = 8.dp) {
+    barPadding: androidx.compose.ui.unit.Dp = 8.dp,
+    /** 纠错候选的改正读音标记：非空时气泡显示改正后的读音、改动的字母标红（12-21 他：四种样式都有，唯独气泡没有）。 */
+    correctionMarks: String = "") {
     val density = LocalDensity.current
     // 放大后的候选栏里 dp 变大了，按屏宽限宽要换回同样的像素宽度。
     val screenWidth = (LocalConfiguration.current.screenWidthDp / LocalCandidateBarScale.current).dp
@@ -2208,7 +2212,7 @@ private fun PreeditPreview(text: String, visuals: CandidateBarVisuals, onEdit: (
     val rotation = LocalFloatingKeyboardRotation.current
     if (isFloatingRotated(rotation)) {
         RotatedPreeditPreview(text, visuals, onEdit.takeUnless { hidden }, rotation, gap, screenWidth, bubbleColor,
-            if (hidden) HiddenPreeditBubble else Modifier, hidden, bubbleScale, confirmedEnd)
+            if (hidden) HiddenPreeditBubble else Modifier, hidden, bubbleScale, confirmedEnd, correctionMarks)
         return
     }
     // 气泡在键盘外面（上方），键盘的玻璃模糊盖不到它：开玻璃时给气泡单独垫一块同样的实时模糊（用户反馈 10-31
@@ -2279,7 +2283,7 @@ private fun PreeditPreview(text: String, visuals: CandidateBarVisuals, onEdit: (
             PreeditLabel(text, visuals, edit.takeUnless { hidden }, Modifier.widthIn(max = maxWidth)
                 .then(if (hidden) HiddenPreeditBubble else Modifier),
                 solidBackground = bubbleColor, maxLines = PREEDIT_BUBBLE_MAX_LINES, hidden = hidden,
-                bubbleScale = bubbleScale, confirmedEnd = confirmedEnd)
+                bubbleScale = bubbleScale, confirmedEnd = confirmedEnd, correctionMarks = correctionMarks)
         }
     }
 }
@@ -2708,7 +2712,8 @@ internal fun PreeditBubbleBlurAt(
 @Composable
 private fun RotatedPreeditPreview(text: String, visuals: CandidateBarVisuals, onEdit: ((Int?) -> Unit)?,
     rotation: Float, gap: Int, screenWidth: androidx.compose.ui.unit.Dp, bubbleColor: Color,
-    labelModifier: Modifier = Modifier, hidden: Boolean = false, bubbleScale: Float = 1f, confirmedEnd: Int = 0) {
+    labelModifier: Modifier = Modifier, hidden: Boolean = false, bubbleScale: Float = 1f, confirmedEnd: Int = 0,
+    correctionMarks: String = "") {
     val labelSize = remember { IntArray(2) }
     val positionProvider = remember(rotation, gap) {
         object : PopupPositionProvider {
@@ -2738,7 +2743,7 @@ private fun RotatedPreeditPreview(text: String, visuals: CandidateBarVisuals, on
             PreeditLabel(text, visuals, onEdit, Modifier.widthIn(max = screenWidth - 16.dp)
                 .then(labelModifier),
                 solidBackground = bubbleColor, maxLines = PREEDIT_BUBBLE_MAX_LINES, hidden = hidden,
-                bubbleScale = bubbleScale, confirmedEnd = confirmedEnd)
+                bubbleScale = bubbleScale, confirmedEnd = confirmedEnd, correctionMarks = correctionMarks)
         }
     }
 }
@@ -2779,7 +2784,9 @@ internal fun PreeditLabel(text: String, visuals: CandidateBarVisuals,
     /** 键盘上方气泡的大小（0.3~1，默认 1）：字、内边距、圆角一起按比例缩放（12-18 他：气泡大小可调，范围 30%~100%）。 */
     bubbleScale: Float = 1f,
     /** 已确认（含九键左选的拼音）在 [text] 里到哪结束（不带折行零宽空格的坐标），见 [t9SelectedPinyinDisplayEnd]。 */
-    confirmedEnd: Int = 0) {
+    confirmedEnd: Int = 0,
+    /** 纠错候选的改正读音标记（同 [preeditLineLabel]）：气泡显示改正后的读音、改动字母标红；空 = 照打的字母显示。 */
+    correctionMarks: String = "") {
     // 窗口等待复用期间已不可见：跳过滚动状态、文本排版与字符测量，只绘制最小透明占位以减少 RenderThread 开销。
     if (hidden) {
         Spacer(modifier.size(1.dp))
@@ -2806,6 +2813,11 @@ internal fun PreeditLabel(text: String, visuals: CandidateBarVisuals,
     val fontSize = PreeditStyle.FontSize * scale
     val textColor = solidBackground?.let { readableThemeText(visuals.textColor, it.copy(alpha = 1f)) }
         ?: visuals.textColor.copy(alpha = if (visuals.opaqueComments) 1f else 0.9f)
+    // 纠错候选的改正读音（12-21 他：气泡也要有）：改正后的读音、改动字母标红；和打的字母位置对不上，
+    // 不叠句中选择、光标、已确认颜色和笔画小字，点开编辑时也不猜光标位置（同小签/方块/整行）。
+    val correction = correctionMarks.takeIf { it.isNotEmpty() }?.let {
+        correctionAnnotatedString(it, textColor, LocalCorrectionFullScheme.current)
+    }
     // 已确认（已选定）的拼音/文字颜色：调色盘设了用设的，没设跟随主题的选中色。
     // 气泡里原样用设定色，不再按底色调对比度（12-19 他：气泡里颜色像被底色叠加、和设定差很多；
     // 小签/方块/整行/字顶都没问题，只有气泡之前多了一层 readableThemeText）。
@@ -2818,7 +2830,7 @@ internal fun PreeditLabel(text: String, visuals: CandidateBarVisuals,
     Box(modifier.then(surface).glassTextHalo(halo)
         .testTag("candidate-preedit")
         .then(if (onEdit != null) tap.record().clickable(role = Role.Button,
-            onClickLabel = "编辑拼音", onClick = { onEdit(tap.lettersBefore(slop)) }) else Modifier),
+            onClickLabel = "编辑拼音", onClick = { onEdit(if (correction != null) null else tap.lettersBefore(slop)) }) else Modifier),
         contentAlignment = Alignment.CenterStart) {
         // 编码已区分自动分割（空格）和手动分词号（'），九键见 t9MarkedPreedit、字母键盘见 editablePreeditText；
         // 气泡里不要再合并成同一种符号（用户 12-06）。
@@ -2830,7 +2842,10 @@ internal fun PreeditLabel(text: String, visuals: CandidateBarVisuals,
         val selection = LocalSentenceSelection.current.value
         val toneText = LocalPreeditToneText.current
         val drawStrokes = LocalStrokeGlyphDrawing.current
-        val annotated = (if (!caret && selection == null && toneText == null && !drawStrokes) {
+        val annotated = if (correction != null) {
+            // 改正读音和打的字母不是同一串：只按小签/整行的做法叠标调（按同长度换字），其余位置样式不叠。
+            toneText?.let { correction.withSameLengthText(it) } ?: correction
+        } else (if (!caret && selection == null && toneText == null && !drawStrokes) {
             androidx.compose.ui.text.AnnotatedString(displayText)
         } else {
             val plainAnnotated = sentenceSelectionText(displayText, selection, visuals.accentColor,
