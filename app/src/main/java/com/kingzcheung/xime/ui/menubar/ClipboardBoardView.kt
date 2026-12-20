@@ -1091,9 +1091,9 @@ internal fun ClipboardBoardView(
                     // 左滑拉出三个快捷键：一块刚好放下三个 56dp 方块的宽度（用户 12-05 要求滑动距离短一些）。
                     val revealWidth = 168.dp
                     val revealWidthPx = with(density) { revealWidth.toPx() }
-                    // 右滑收藏只要拖过一个半汉字的距离；左滑拉出也只要拖三成半，不必推到底。
+                    // 右滑收藏只要拖过一个半汉字的距离；左滑拉出及拖回关闭的阈值提前到四分之一，不必推到底（12-21 他：只提前左滑来回，右滑收藏不变）。
                     val favoriteThresholdPx = with(density) { 52.dp.toPx() }
-                    val revealThresholdPx = revealWidthPx * .35f
+                    val revealThresholdPx = revealWidthPx * .25f
                     // 位移只有一个来源：拖动时直接写，松手后才用动画收敛到端点。
                     // 旧写法「拖动读一份、松手换另一套 animateFloatAsState」会在松手瞬间跳回 0 再滑过去，
                     // 看起来就是抽搐；而且每帧在 composition 里读位移会让 pointerInput 跟着重建，
