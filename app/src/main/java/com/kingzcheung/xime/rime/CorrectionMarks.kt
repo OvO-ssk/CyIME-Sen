@@ -75,9 +75,38 @@ object CorrectionMarks {
             if (i > 0) result += CorrectionMark.Gap
             val eq = syllable.indexOf('=')
             if (eq < 0) syllable.forEach { result += CorrectionMark.Keep(it) }
-            else result += align(syllable.substring(0, eq), syllable.substring(eq + 1))
+            else {
+                val typed = syllable.substring(0, eq)
+                val correct = syllable.substring(eq + 1)
+                // 九键（T9）的纠正音节打的这一侧是按键数字（如 "64=ni"）：拿数字和字母直接做编辑距离
+                // 每个字母都对不上，会把整个音节都标红（12-22 他：只标打错的那一个字母）。
+                result += if (typed.isNotEmpty() && typed.all { it in '2'..'9' } &&
+                    correct.isNotEmpty() && correct.all { it.isLetter() }) t9Aligned(typed, correct)
+                    else align(typed, correct)
+            }
         }
         return result
+    }
+
+    /**
+     * 九键纠正音节：把正确读音每个字母换成它所在的数字键（[t9KeyOf]，ü 算 8）再和按下的数字对齐，
+     * 只把键位对不上的字母标成改动；多按的键仍按 [CorrectionMark.Extra] 丢掉不显示。
+     */
+    private fun t9Aligned(digits: String, correct: String): List<CorrectionMark> {
+        val keys = String(CharArray(correct.length) { i ->
+            val lower = correct[i].lowercaseChar()
+            if (lower == 'ü') '8' else t9KeyOf(lower)
+        })
+        val out = ArrayList<CorrectionMark>(correct.length)
+        var at = 0
+        for (mark in align(digits, keys)) when (mark) {
+            is CorrectionMark.Keep -> { out += CorrectionMark.Keep(correct[at]); at++ }
+            is CorrectionMark.Missing -> { out += CorrectionMark.Missing(correct[at]); at++ }
+            is CorrectionMark.Replace -> { out += CorrectionMark.Replace(mark.typed, correct[at]); at++ }
+            is CorrectionMark.Swap -> { out += CorrectionMark.Swap(correct.substring(at, at + 2)); at += 2 }
+            is CorrectionMark.Extra -> out += mark
+        }
+        return out
     }
 
     fun align(typed: String, correct: String): List<CorrectionMark> {
