@@ -105,6 +105,7 @@ object CorrectionMarks {
             is CorrectionMark.Replace -> { out += CorrectionMark.Replace(mark.typed, correct[at]); at++ }
             is CorrectionMark.Swap -> { out += CorrectionMark.Swap(correct.substring(at, at + 2)); at += 2 }
             is CorrectionMark.Extra -> out += mark
+            CorrectionMark.Gap -> out += mark
         }
         return out
     }
