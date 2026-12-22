@@ -1347,14 +1347,14 @@ private fun ClipboardPreviewBar(
                     onLongClick = { openClipboard() })
             } else LazyRow(Modifier.weight(1f).heightIn(min = CLIPBOARD_CAPSULE_MIN_HEIGHT)
                 // 右侧给搜索按钮留 4dp，不贴上去（12-16 他）；文字被裁剪在胶囊内，不会超出左边。
-                .padding(end = 4.dp).testTag("clipboard-preview-scroll"),
-                // 文字在胶囊里水平居中（12-22 他）；内容超宽要横滑时仍从左边开始拖。
-                horizontalArrangement = Arrangement.Center,
+                .padding(end = 4.dp).testTag("clipboard-preview-scroll")
                 // 短文字右边留出大片空白，点这块也要能粘贴（用户 12-07）：
                 // 文字自己带 clickable 会先吃掉点按，剩下没人管的空白落到这一层。
                 .combinedClickable(onClickLabel = "粘贴这条", onClick = { callbacks.onCandidateSelect(0) },
                     onLongClickLabel = "打开剪贴板", onLongClick = { openClipboard() }),
-                overscrollEffect = null) {
+                overscrollEffect = null,
+                // 文字在胶囊里水平居中（12-22 他）；内容超宽要横滑时仍从左边开始拖。
+                horizontalArrangement = Arrangement.Center) {
                 itemsIndexed(previews) { index, preview ->
                     // 预览可横向滚动全部内容；换行仅在显示时折成空格，粘贴仍使用原文。
                     Text(preview, color = visuals.textColor, fontSize = 15.sp, maxLines = 1,
