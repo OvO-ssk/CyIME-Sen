@@ -692,11 +692,18 @@ object SettingsPreferences {
     const val PREEDIT_STYLE_BLOCK = "block"
     /** 「键盘顶上一行」（用户 11-21 第一张图）：整行宽、和键盘连成一体，像键盘往上多出一行；键盘本身高度不变。 */
     const val PREEDIT_STYLE_STRIP = "strip"
+    /** 「字顶显示」（12-16 他，第三种编码显示；12-23 并入样式枚举）：拼音排在候选字正上方一小行，候选栏仍高 44dp。 */
+    const val PREEDIT_STYLE_WORD_TOP = "word_top"
     const val PREEDIT_STYLE_LEFT = "left"
-    /** 设置里的顺序：气泡（默认）、圆角小签、贴边方块、顶上一行（用户 11-21：「总共是 4 种样式」）。 */
-    val PREEDIT_STYLES = listOf(PREEDIT_STYLE_BUBBLE, PREEDIT_STYLE_LINE, PREEDIT_STYLE_BLOCK, PREEDIT_STYLE_STRIP)
-    /** 「候选栏左侧」（和老开关「拼音放在键盘内」）11-20 他要求去掉：存过的按「紧贴候选上方」读，同样不浮气泡。只在读的时候换，不改存的值。 */
-    fun resolvePreeditStyle(saved: String?, legacyInline: Boolean?): String = when {
+    /** 设置里的顺序：气泡（默认）、圆角小签、贴边方块、顶上一行、字顶显示。 */
+    val PREEDIT_STYLES = listOf(PREEDIT_STYLE_BUBBLE, PREEDIT_STYLE_LINE, PREEDIT_STYLE_BLOCK, PREEDIT_STYLE_STRIP,
+        PREEDIT_STYLE_WORD_TOP)
+    /**
+     * 「候选栏左侧」（和老开关「拼音放在键盘内」）11-20 他要求去掉：存过的按「紧贴候选上方」读，同样不浮气泡。
+     * 12-23 起「字顶显示」也在这里：旧的编码显示位置存着 [INPUT_TEXT_WORD_TOP] 时按 [PREEDIT_STYLE_WORD_TOP] 读。只在读的时候换，不改存的值。
+     */
+    fun resolvePreeditStyle(saved: String?, legacyInline: Boolean?, legacyWordTop: Boolean = false): String = when {
+        legacyWordTop -> PREEDIT_STYLE_WORD_TOP
         saved in PREEDIT_STYLES -> saved!!
         saved == PREEDIT_STYLE_LEFT -> PREEDIT_STYLE_LINE
         legacyInline == true -> PREEDIT_STYLE_LINE
@@ -705,10 +712,16 @@ object SettingsPreferences {
     fun preeditStyle(context: Context): String {
         val prefs = getPrefs(context)
         return resolvePreeditStyle(prefs.getString(KEY_PREEDIT_STYLE, null),
-            if (prefs.contains(KEY_INLINE_PREEDIT_PREVIEW)) prefs.getBoolean(KEY_INLINE_PREEDIT_PREVIEW, false) else null)
+            if (prefs.contains(KEY_INLINE_PREEDIT_PREVIEW)) prefs.getBoolean(KEY_INLINE_PREEDIT_PREVIEW, false) else null,
+            prefs.getString(KEY_INPUT_TEXT_LOCATION, null) == INPUT_TEXT_WORD_TOP)
     }
     fun setPreeditStyle(context: Context, style: String) {
-        if (style in PREEDIT_STYLES) getPrefs(context).edit().putString(KEY_PREEDIT_STYLE, style).apply()
+        if (style !in PREEDIT_STYLES) return
+        // 选样式就表示编码显示在候选栏（「字顶显示」也在这里选）；顺手把旧的「字顶显示」位置值改写成候选栏。
+        getPrefs(context).edit()
+            .putString(KEY_PREEDIT_STYLE, style)
+            .putString(KEY_INPUT_TEXT_LOCATION, INPUT_TEXT_CANDIDATE_BAR)
+            .apply()
     }
     /**
      * 拼音靠哪边：四种样式都能选靠左、居中、靠右（用户 11-21：「每种都能调整位置，左中右」）。
@@ -781,7 +794,7 @@ object SettingsPreferences {
     const val KEY_WIDE_CANDIDATE_SPACING = "wide_candidate_spacing"
     const val INPUT_TEXT_INPUT_BOX = "input_box"
     const val INPUT_TEXT_CANDIDATE_BAR = "candidate_bar"
-    /** 编码显示第三种：拼音排在候选字正上方一小行（12-16 他，图里拼音在第一个候选上面）。 */
+    /** 旧版编码显示第三种「字顶显示」的位置值（12-16 留档，12-23 并入 [PREEDIT_STYLE_WORD_TOP]，只用于读旧设置迁移）。 */
     const val INPUT_TEXT_WORD_TOP = "word_top"
     const val DEFAULT_PAGE_SIZE = 20 // 手机候选栏每页候选词数；schema 里的 page_size 来自 PC 版（5），太短，默认用 20
 
@@ -977,10 +990,20 @@ object SettingsPreferences {
     }
 
     fun getInputTextLocation(context: Context): String {
-        return getPrefs(context).getString(KEY_INPUT_TEXT_LOCATION, INPUT_TEXT_CANDIDATE_BAR) ?: INPUT_TEXT_CANDIDATE_BAR
+        val saved = getPrefs(context).getString(KEY_INPUT_TEXT_LOCATION, INPUT_TEXT_CANDIDATE_BAR) ?: INPUT_TEXT_CANDIDATE_BAR
+        // 旧的「字顶显示」位置已经并进拼音样式，读的时候一律当「显示在候选栏」。
+        return if (saved == INPUT_TEXT_WORD_TOP) INPUT_TEXT_CANDIDATE_BAR else saved
     }
 
     fun setInputTextLocation(context: Context, location: String) {
+        if (location == INPUT_TEXT_WORD_TOP) {
+            // 兼容旧调用：位置选「字顶显示」等于选字顶样式 + 显示在候选栏。
+            getPrefs(context).edit()
+                .putString(KEY_INPUT_TEXT_LOCATION, INPUT_TEXT_CANDIDATE_BAR)
+                .putString(KEY_PREEDIT_STYLE, PREEDIT_STYLE_WORD_TOP)
+                .apply()
+            return
+        }
         getPrefs(context).edit().putString(KEY_INPUT_TEXT_LOCATION, location).apply()
     }
 
