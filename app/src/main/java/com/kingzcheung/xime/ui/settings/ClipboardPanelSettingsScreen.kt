@@ -37,14 +37,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import com.kingzcheung.xime.clipboard.CLIPBOARD_LIST_LAYOUT_KEY
 import com.kingzcheung.xime.clipboard.CLIPBOARD_LIST_PREVIEW_CHOICES
 import com.kingzcheung.xime.clipboard.CLIPBOARD_LIST_PREVIEW_LINES_KEY
 import com.kingzcheung.xime.clipboard.clipboardListPreviewLines
 import com.kingzcheung.xime.clipboard.ClipboardGroupStore
 import com.kingzcheung.xime.clipboard.ClipboardImages
 import com.kingzcheung.xime.clipboard.ImageAccessActivity
-import com.kingzcheung.xime.clipboard.migrateClipboardDisplayPrefs
 import com.kingzcheung.xime.settings.PerformanceCosts
 import com.kingzcheung.xime.clipboard.CLIPBOARD_BAR_KEEP_ON_DELETE_KEY
 import com.kingzcheung.xime.clipboard.CLIPBOARD_SHOW_IN_BAR_KEY
@@ -67,7 +65,7 @@ import com.kingzcheung.xime.ui.menubar.clipboardClosesAfterPaste
  * 12-07 重做（用户：「1 行 2 行 4 行 8 行四个选项、后面文字大小、图片高度……完全没有世界上最好的输入法的样子」）：
  * - 顶上是剪贴板面板的实时样子（[ClipboardLivePreview]），下面每改一项它马上变，不用回键盘试。
  * - 去掉三个本该自己定的选项：卡片行数（按记录区高度和字号算）、图片高度（固定「完整」）、「全部」里几张图片
- *   （平铺最多两行、列表一排）。规则在 clipboardAutoCardLines / clipboardAutoImageCount。
+ *   （图片拼一排最多 8 张，文字行数按列表文字预览限高）。规则在 clipboardAutoCardLines / CLIPBOARD_RECENT_IMAGE_LIMIT。
  * - 留下的选项不再一档一行：排列、最近图片、数量、时间、空间用分段按钮，文字大小用带样字的滑条。
  * - 「最近截图」和「也显示相册照片」两个开关合成「最近图片：不显示 / 截图 / 截图和照片」。
  * - 验证码和敏感内容合成一组「隐私」；同步、导出、导入合成一组「同步与备份」，导出的格式选择收进点「导出」后的对话框。
@@ -156,7 +154,7 @@ private fun ClipboardLookSettings(onNavigateToGroups: () -> Unit) {
     }
     SettingsSection(title = "外观", searchKey = "剪贴板外观", content = {
         Box(Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp)) {
-            ClipboardLivePreview(textPercent, true, recent, listPreviewLines)
+            ClipboardLivePreview(textPercent, layout, recent, listPreviewLines)
         }
         SettingsChoiceRow("布局", "记录怎么排列：卡片，还是一条一行") {
             SettingsSegmented(ClipboardCardLayout.entries, layout, { it.label.removeSuffix("布局") },

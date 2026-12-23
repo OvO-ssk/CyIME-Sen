@@ -32,9 +32,6 @@ internal object ClipboardLinkChoices {
         rows.flatMapIndexed { index, (extracted, _) -> extracted.map { Choice(index, it, extracted = true) } } +
             rows.mapIndexed { index, (_, text) -> Choice(index, text) }
 
-    /** 候选栏前面那个短胶囊里有几项（[expandItems] 结果开头的这些都是提取项）。 */
-    fun extractedCount(items: List<ClipboardItem>): Int = expandItems(items).count { it.extracted }
-
     /** 候选栏上显示的字：密码显示成圆点，点了照常贴原文。 */
     fun shownText(items: List<ClipboardItem>, choice: Choice): String =
         if (items.getOrNull(choice.source)?.sensitive == true) SENSITIVE_MASK else choice.text

@@ -4,19 +4,6 @@ enum class ClipboardFilter(val label: String) {
     ALL("全部"), TEXT("文本"), LINK("链接"), UNGROUPED("未分类"), ADDRESS("地址"), PHONE("电话"), EMAIL("邮箱"), IMAGE("图片")
 }
 
-/** 只在进程内记住普通剪贴板的位置。没有卡片内容、搜索词、选中项或解锁状态。 */
-internal data class ClipboardBoardPosition(
-    val tabKey: String,
-    val pinsExpanded: Boolean,
-    val anchor: String?,
-    val index: Int,
-    val offset: Int,
-    val historySize: Int,
-) {
-    fun indexIn(keys: List<String>): Int =
-        anchor?.let { keys.indexOf(it).takeIf { i -> i >= 0 } } ?: index.coerceAtMost(keys.lastIndex)
-}
-
 sealed interface ClipboardCard {
     val key: String
     val timestamp: Long
@@ -192,20 +179,8 @@ internal fun legacyClipboardTextPinIds(storedPins: Set<String>): Set<Long> = sto
     .filter { it.startsWith("text:") }.mapNotNull { it.removePrefix("text:").toLongOrNull() }
     .filter { it > 0 }.toSet()
 
-internal fun clipboardColumnCount(widthDp: Float): Int = (widthDp / 160f).toInt().coerceIn(1, 5)
-
-/**
- * Preference (board prefs): 列表显示（用户 11-14：有人想要剪贴板文字一条一横排；平铺 / 列表用顶栏按钮切换，记住上次）。
- * 列表每条记录占一整行；没固定的图片不一张占一行，拼成一排左右滑。默认 false：照旧按宽度分几列的瀑布流平铺。
- */
-internal const val CLIPBOARD_LIST_LAYOUT_KEY = "list_layout"
-
-/** Key of the one row holding the recent pictures in the list layout. */
+/** Key of the one row holding the recent pictures (every tab shows text or pictures one per row). */
 internal const val CLIPBOARD_IMAGE_STRIP_KEY = "image-strip"
-
-/** The list layout only where there is text: a tab of nothing but pictures keeps its columns. */
-internal fun clipboardListLayout(wanted: Boolean, cards: List<ClipboardCard>): Boolean =
-    wanted && cards.any { it is ClipboardCard.Text }
 
 /** Recent records in the list layout: the text [before] the newest picture, all recent [images] in one row, then the rest of the text. */
 internal data class ClipboardImageStrip(
@@ -238,13 +213,13 @@ internal data class ClipboardBoardContent(
     val visible: List<ClipboardCard> get() = pinned + recent
 }
 
-/** Collapsing pins is presentation only: neither persistence nor recent history is truncated. */
-internal fun clipboardBoardContent(cards: List<ClipboardCard>, pins: Set<String>, columns: Int,
+/** Collapsing pins is presentation only: neither persistence nor recent history is truncated. 固定内容只留最上面一条。 */
+internal fun clipboardBoardContent(cards: List<ClipboardCard>, pins: Set<String>,
     pinsExpanded: Boolean): ClipboardBoardContent {
     val (fixed, recent) = cards.partition { it.key in pins }
-    val collapsible = fixed.size > columns.coerceAtLeast(1) && recent.isNotEmpty()
+    val collapsible = fixed.size > 1 && recent.isNotEmpty()
     return ClipboardBoardContent(
-        pinned = if (pinsExpanded || !collapsible) fixed else fixed.take(columns.coerceAtLeast(1)),
+        pinned = if (pinsExpanded || !collapsible) fixed else fixed.take(1),
         recent = recent,
         pinnedCount = fixed.size,
         pinsCollapsible = collapsible,
@@ -273,12 +248,10 @@ internal val ClipboardImageHeight.followsPicture: Boolean
     get() = this == ClipboardImageHeight.RATIO || this == ClipboardImageHeight.FULL
 
 /**
- * 「全部」里放几张没固定的图片（用户 11-17：一打开全是图片，挤掉后面的文字）。原来是 2/4/8/不限 的设置，
- * 12-07 改成自己算：平铺时最多占两行（每列两张，手机两列 = 4 张，和原来的默认一样；平板四列 = 8 张），
- * 列表时图片拼成一排左右滑，不挤文字，放 8 张。其余照旧在「图片」页，图片本身不删。
+ * 「全部」里放几张没固定的图片（用户 11-17）：图片拼成一排左右滑，不挤文字，放 8 张。
+ * 其余照旧在「图片」页，图片本身不删。12-23 去掉平铺多列后不再按宽度分列计算。
  */
-internal fun clipboardAutoImageCount(boardWidthDp: Float, list: Boolean): Int =
-    if (list) 8 else clipboardColumnCount(boardWidthDp) * 2
+internal const val CLIPBOARD_RECENT_IMAGE_LIMIT = 8
 
 /**
  * 列表模式下每张文字卡片最多显示几行（#940 / #941）。
@@ -290,39 +263,23 @@ internal fun clipboardListPreviewLines(raw: Int): Int =
     if (raw in CLIPBOARD_LIST_PREVIEW_CHOICES) raw else 1
 
 /**
- * 文字卡片最多几行。平铺按记录区高度和字号自动在 2..8 行间自适应；
- * 列表模式按 [listPreviewLines] 限高（默认 1 行，8 = 自动按可用高度自适应到 1..8 行）。
+ * 文字卡片最多几行：按 [listPreviewLines] 限高（默认 1 行，8 = 自动按可用高度自适应到 1..8 行）。
+ * 12-23 去掉平铺多列后不再有 2..8 行自适应分支。
  */
 internal fun clipboardAutoCardLines(
     recordsHeightDp: Float,
     textPercent: Int,
     fontScale: Float,
-    list: Boolean,
     listPreviewLines: Int = 1,
 ): Int {
     val line = ClipboardCardLineHeightSp * fontScale.coerceAtLeast(.5f) * textPercent / 100f
     val available = (((recordsHeightDp.coerceAtLeast(0f) * .5f) - 16f) / line).toInt()
-    return if (list) available.coerceIn(1, clipboardListPreviewLines(listPreviewLines))
-    else available.coerceIn(2, 8)
+    return available.coerceIn(1, clipboardListPreviewLines(listPreviewLines))
 }
 
 /** 卡片文字的行高（sp），和卡片里 Text 的 lineHeight 一致。 */
 internal const val ClipboardCardLineHeightSp = 23f
 
-/**
- * 12-07 去掉「卡片显示行数」「图片高度」「显示几张图片」三个设置后，把旧值收拾掉一次。
- * 选过「1 行」的人要的是一条一行（#300），给他换成列表；其余旧值直接删。返回是否该用列表。
- */
-internal fun migrateClipboardDisplayPrefs(prefs: android.content.SharedPreferences): Boolean {
-    val oneLine = prefs.getInt("card_max_lines", 4) == 1
-    if (prefs.contains("card_max_lines") || prefs.contains("image_height") || prefs.contains("recent_image_count")) {
-        prefs.edit().apply {
-            if (oneLine && !prefs.contains(CLIPBOARD_LIST_LAYOUT_KEY)) putBoolean(CLIPBOARD_LIST_LAYOUT_KEY, true)
-            remove("card_max_lines"); remove("image_height"); remove("recent_image_count")
-        }.apply()
-    }
-    return prefs.getBoolean(CLIPBOARD_LIST_LAYOUT_KEY, false)
-}
 
 /** 剪贴板图片从哪来：真的复制过的、系统截图、相册里最近的照片。 */
 internal enum class ClipboardImageKind { COPIED, SCREENSHOT, PHOTO }

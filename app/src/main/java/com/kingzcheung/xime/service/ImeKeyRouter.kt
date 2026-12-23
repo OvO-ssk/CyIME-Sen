@@ -2309,7 +2309,6 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                             inputText = "",
                             isComposing = false,
                             clipboardImage = stripNow.clipboardImage,
-                            clipboardExtractedCount = stripNow.clipboardExtractedCount,
                             smsVerificationCode = stripNow.smsVerificationCode,
                             isShowingRecentClipboard = stripNow.isShowingRecentClipboard,
                             candidateActions = emptyList()
@@ -3552,7 +3551,6 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             candidates = emptyList(),
             candidateComments = emptyList(),
             clipboardImage = null,
-            clipboardExtractedCount = 0,
             smsVerificationCode = null,
             isShowingRecentClipboard = false,
         )
@@ -3773,7 +3771,6 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                             candidateComments = strip.candidateComments,
                             associationCandidates = emptyList(),
                             clipboardImage = strip.clipboardImage,
-                            clipboardExtractedCount = strip.clipboardExtractedCount,
                             smsVerificationCode = strip.smsVerificationCode,
                             isShowingRecentClipboard = strip.isShowingRecentClipboard,
                             candidateActions = emptyList()
@@ -3871,7 +3868,6 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                         associationCandidates = recovery, deletionRecovery = recovery,
                         digitPhrases = emptyList(), digitPhraseText = "",
                         clipboardImage = if (recovery.isEmpty()) strip.clipboardImage else null,
-                        clipboardExtractedCount = if (recovery.isEmpty()) strip.clipboardExtractedCount else 0,
                         smsVerificationCode = if (recovery.isEmpty()) strip.smsVerificationCode else null,
                         isShowingRecentClipboard = recovery.isEmpty() && strip.isShowingRecentClipboard,
                         candidateFocus = null,
@@ -4299,7 +4295,6 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             preeditText = "",
             isComposing = false,
             clipboardImage = strip.clipboardImage,
-            clipboardExtractedCount = strip.clipboardExtractedCount,
             smsVerificationCode = strip.smsVerificationCode,
             isShowingRecentClipboard = strip.isShowingRecentClipboard,
             candidateActions = emptyList(),
@@ -4358,7 +4353,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         val current = service.candidateState.value
         if (!current.isShowingRecentClipboard) return
         service.candidateState.value = current.copy(candidates = emptyList(), candidateComments = emptyList(),
-            clipboardImage = null, clipboardExtractedCount = 0, isShowingRecentClipboard = false)
+            clipboardImage = null, isShowingRecentClipboard = false)
     }
 
     internal fun updateCalculatorCandidates() {

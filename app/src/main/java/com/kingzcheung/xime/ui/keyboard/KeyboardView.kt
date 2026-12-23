@@ -1889,7 +1889,7 @@ fun KeyboardView(
                 cs.candidates, cs.candidateComments, cs.inputText, cs.preeditText, cs.isComposing, cs.confirmedT9Pinyin,
                 cs.associationCandidates, cs.pendingEnglishText, cs.englishFirstCompletionPending, cs.isShowingRecentClipboard, cs.hasNextPage, cs.hasExpandedExtras,
                 cs.calculatorCandidates, handwritingCandidates, handwritingComments, showHandwritingCandidates,
-                railExpanded, expandedDataMode, isHandwritingPage, cs.smsVerificationCode, cs.clipboardImage, cs.clipboardExtractedCount,
+                railExpanded, expandedDataMode, isHandwritingPage, cs.smsVerificationCode, cs.clipboardImage,
                 cs.candidateFocus, cs.engineRevision, cs.candidateActions, state.inputProfile,
                 hardwareCandidateHighlight, glossRevision, japaneseDictRevision, japaneseKanjiRevision,
                 auxCommentRevision, auxCommentActive, glossChinese, glossJapanese, glossSwap,
@@ -1919,7 +1919,7 @@ fun KeyboardView(
                     // 停在手写页收验证码就看不到（用户 12-08「不太稳定」）。
                     else if (cs.isShowingRecentClipboard && (cs.candidates.isNotEmpty() || cs.clipboardImage != null))
                         CandidateBarState.ClipboardDisplay(candidates = cs.candidates, smsVerificationCode = cs.smsVerificationCode,
-                            image = cs.clipboardImage, extractedCount = cs.clipboardExtractedCount.coerceIn(0, cs.candidates.size))
+                            image = cs.clipboardImage)
                     else CandidateBarState.Idle
                 } else if (englishGlide != null) {
                     CandidateBarState.AssociationOnly(candidates = englishGlide.candidates, highlightIndex = 0)
@@ -1981,7 +1981,6 @@ fun KeyboardView(
                         isCalculatorActive = calculator,
                         smsVerificationCode = cs.smsVerificationCode,
                         clipboardImage = cs.clipboardImage,
-                        clipboardExtractedCount = cs.clipboardExtractedCount,
                         highlightIndex = if (expandedDataMode || !cs.usesT9CandidateNavigation(state.inputProfile)) 0
                             else cs.highlightedCandidateIndex,
                         hardwareHighlightIndex = hardwareCandidateHighlight,

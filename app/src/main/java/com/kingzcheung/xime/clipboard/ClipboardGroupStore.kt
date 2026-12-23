@@ -203,11 +203,6 @@ class ClipboardGroupStore private constructor(context: Context) {
         return entry?.takeIf { System.currentTimeMillis() - it.second < KEYBOARD_ENTRY_MS }?.first
     }
 
-    /** 工具栏「收藏」：这次打开剪贴板直接落在收藏分组上（用户 12-06）；收藏是内置的，没有就建一个。 */
-    fun openFavorite() {
-        ensureFavorite()?.let { setReturnTab("group:$it") }
-    }
-
     fun setReturnTab(key: String) {
         returnTab = key to System.currentTimeMillis()
     }

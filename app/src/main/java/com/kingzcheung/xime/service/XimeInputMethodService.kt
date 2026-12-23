@@ -1341,7 +1341,6 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             candidates = strip.candidates,
             candidateComments = strip.candidateComments,
             clipboardImage = strip.clipboardImage,
-            clipboardExtractedCount = strip.clipboardExtractedCount,
             smsVerificationCode = strip.smsVerificationCode,
             isShowingRecentClipboard = true,
         )
@@ -5931,7 +5930,6 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             // 回到输入框（微信退出聊天再进来）第一下退格只去收起这个看不见的剪贴板，不删字（用户 11-01）。
             candidateState.value = candidateState.value.copy(
                 candidates = clipboardBarTexts(recentClipboardItemsState.value),
-                clipboardExtractedCount = 0,
                 clipboardImage = recentImage,
                 smsVerificationCode = clipboardManager.verificationCode.value?.text,
                 candidateComments = emptyList(),
@@ -6009,8 +6007,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 rimeEngine.clearComposition()
                 candidateState.value = candidateState.value.copy(
                     candidates = clipboardBarTexts(items),
-                    clipboardExtractedCount = 0,
-                    clipboardImage = image,
+                        clipboardImage = image,
                     smsVerificationCode = clipboardManager.verificationCode.value?.text,
                     candidateComments = emptyList(),
                     inputText = "",
@@ -6022,8 +6019,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 // 最后一条被收藏或过期后，连同提取信息一起撤下。
                 candidateState.value = candidateState.value.copy(
                     candidates = emptyList(),
-                    clipboardExtractedCount = 0,
-                    smsVerificationCode = null,
+                        smsVerificationCode = null,
                     clipboardImage = null,
                     candidateComments = emptyList(),
                     isShowingRecentClipboard = false,
@@ -8293,7 +8289,6 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             candidates = emptyList(),
             candidateComments = emptyList(),
             clipboardImage = null,
-            clipboardExtractedCount = 0,
             isShowingRecentClipboard = false,
         )
     }
