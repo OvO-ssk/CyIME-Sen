@@ -189,6 +189,8 @@ fun SplitWordsView(
                                 val down = awaitFirstDown(requireUnconsumed = false)
                                 val firstChip = findChipAt(down.position)
                                 val isRemoveMode = firstChip != null && firstChip in selectedIndices
+                                // 滑动开始前的选择快照：滑出去再滑回来时复原到这份（12-23 他：要即滑即取消）。
+                                var baseSelection: Set<Int>? = null
                                 var mode = SplitGesture.PENDING
                                 while (true) {
                                     // Main 先于外层滚动：连选时先消费，滚动就不会接手。
@@ -211,9 +213,16 @@ fun SplitWordsView(
                                     val chipIndex = findChipAt(change.position) ?: continue
                                     val from = minOf(firstChip!!, chipIndex)
                                     val to = maxOf(firstChip, chipIndex)
-                                    for (i in from..to) {
-                                        if (isRemoveMode) selectedIndices.remove(i)
-                                        else if (i !in selectedIndices) addSelected(i)
+                                    val base = baseSelection ?: selectedIndices.toSet().also { baseSelection = it }
+                                    val target = base.toMutableSet()
+                                    if (isRemoveMode) {
+                                        for (i in from..to) target.remove(i)
+                                    } else {
+                                        for (i in from..to) target.add(i)
+                                    }
+                                    if (target != selectedIndices.toSet()) {
+                                        selectedIndices.clear()
+                                        selectedIndices.addAll(target.sorted())
                                     }
                                 }
                             }

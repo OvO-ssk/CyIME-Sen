@@ -38,6 +38,12 @@ object ClipboardWordSegmenter {
     private val hanRun = Regex("[\\p{script=Han}]+")
     private val parts = Regex("\\p{script=Han}+|[\\p{L}&&[^\\p{script=Han}]]+|\\p{N}+|\\s+|[^\\p{L}\\p{N}\\s]")
 
+    /** 能和数字合成一块的符号：ASCII 标点符号（- + . / _ # [ ] ( ) 等）和常见全角括号。 */
+    private fun isJoinSymbol(ch: Char): Boolean {
+        if (ch.code in 0x21..0x7E) return !ch.isLetterOrDigit()
+        return ch in "（）【】〔〕《》〈〉「」『』"
+    }
+
     /** 剪贴板打开时顺手把索引备好（后台线程，失败不影响别的）。 */
     suspend fun prepare(context: Context) {
         runCatching { withContext(Dispatchers.IO) { index(context) } }
@@ -71,9 +77,28 @@ object ClipboardWordSegmenter {
 
     internal fun segment(text: String, words: Map<String, Double>, total: Double): List<String> {
         val result = mutableListOf<String>()
+        // 12-23 他：数字和紧挨着的符号要在一个块里，如 [3-2-9935]。
+        // 先把连续的「纯数字 / 可合并符号」凑成一组，组里有数字就整组合成一块，没有数字仍逐个符号分开。
+        fun flushGroup(group: List<String>) {
+            if (group.isEmpty()) return
+            if (group.any { token -> token.all { it.isDigit() } }) {
+                result.add(group.joinToString(""))
+            } else {
+                result.addAll(group)
+            }
+        }
+        var symbolGroup = mutableListOf<String>()
+        fun endGroup() { flushGroup(symbolGroup); symbolGroup = mutableListOf() }
         // Han is also a letter. A Latin run must stop before both Han and numbers (#667).
         parts.findAll(text).forEach { match ->
             val run = match.value
+            val isNumber = run.all { it.isDigit() }
+            val isSymbol = run.all { isJoinSymbol(it) }
+            if (isNumber || isSymbol) {
+                symbolGroup.add(run)
+                return@forEach
+            }
+            endGroup()
             if (!Character.UnicodeScript.of(run.codePointAt(0)).equals(Character.UnicodeScript.HAN)) {
                 result.add(run)
             } else {
@@ -97,6 +122,7 @@ object ClipboardWordSegmenter {
                 while (i < run.length) { result.add(run.substring(i, next[i])); i = next[i] }
             }
         }
+        endGroup()
         return result
     }
 
