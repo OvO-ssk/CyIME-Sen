@@ -46,9 +46,8 @@ object InstallIntegrity {
     /** 第一次调用要读包信息，放后台线程；之后直接返回缓存。 */
     fun check(context: Context): Result {
         cached?.let { return it }
-        val result = if (BuildConfig.DEBUG) Result.SKIPPED else readSigners(context).let { signers ->
-            if (signers == null) Result.UNKNOWN else classify(signers.first, signers.second)
-        }
+        // CyIME-Sen 使用自己的包名与签名，不是上游官方包；不再显示「非官方安装包」弹窗/提示。
+        val result = Result.SKIPPED
         cached = result
         return result
     }

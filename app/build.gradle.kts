@@ -126,16 +126,16 @@ android {
 
     defaultConfig {
         // 安装身份（对外）与源码 namespace（内部）分离：
-        // applicationId 使用 CyIME 自己的包名，namespace 保留 com.kingzcheung.xime，
+        // fork 后的包名与官方（com.cyletix.cyime）区分，namespace 保留 com.kingzcheung.xime，
         // 以便继续跟踪上游、避免大规模移动源码目录。
-        applicationId = "com.cyletix.cyime"
+        applicationId = "com.cyletix.cyime.sen"
         minSdk = libs.versions.androidMinSdk.get().toInt()
         targetSdk = libs.versions.androidTargetSdk.get().toInt()
         // 按发布批次定号：兼容修复升 PATCH，兼容功能升 MINOR 并归零 PATCH。
         // 不兼容变更升 MAJOR；日常编辑不逐次升号。完整规则见 docs/packaging.md。
         // versionCode 是独立递增的交付序号；同批普通版与内置版共用。
-        versionCode = 20261638
-        versionName = "1.16.13"
+        versionCode = 20261639
+        versionName = "1.16.13-sen"
 
 
         // Isolated Compose rendering on a local x86 emulator; ordinary device tests keep the full app.
@@ -331,7 +331,7 @@ android {
 }
 
 android.applicationVariants.all {
-    val appName = "CyIME"
+    val appName = "CyIME-Sen"
     outputs.all {
         val abi = filters.find { it.filterType.toString() == "ABI" }?.identifier ?: "universal"
         val buildLabel = if (buildType.name == "debug") "-debug" else ""
