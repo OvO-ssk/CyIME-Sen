@@ -584,30 +584,40 @@ fun CandidateBar(
     // 按键都不动；和原来的气泡一样浮在应用上，但不隔开、不挡太多。转过角度的悬浮键盘改用气泡。
     // 点开编辑时小签收起，由浮在同一处的编辑条接替（KeyboardView 画）。
     val tabRotated = isFloatingRotated(LocalFloatingKeyboardRotation.current)
-    val pinyinTabMode = showPreedit && previewPrefs.preeditOnTopLine && inlinePreeditEditor == null && !tabRotated
     val cardTopCorner = LocalKeyboardCardTopCorner.current
     // 「整行」（11-23 他：开了以后高度没变、圆角突兀、背景没延伸）：拼音行是键盘自己多出来的一行，排在候选栏上面、
     // 和候选栏同一块底（背景图、玻璃、描边都铺过去，上两角就是键盘卡片的圆角），整块键盘加高这一行，不挡翻译栏、候选和按键。
     // 只有主候选栏有这一行（键盘按 [LocalPreeditStripRow] 留出高度）；高度按真实 dp 算，候选栏放大时要除掉放大倍数。
     val stripRowHeight = LocalPreeditStripRow.current / LocalCandidateBarScale.current
-    val wordTopMode = previewPrefs.wordTopCode
+    val preeditStyle = previewPrefs.preeditStyle
     // 「字顶显示」按作者 11-19/20 版（12-18 他要求，21 日大改前的样子）：
     // 拼音在候选字上方占一小行（最高 12dp、低于 9dp 算放不下），候选行压到剩下的高度、整条候选栏仍高 44dp；
-    // 候选字太大放不下这一行时退回候选栏左侧显示。只作用于字顶显示项，不影响气泡/小签/方块/整行。
+    // 候选字太大放不下这一行时退回候选栏左侧显示。
     val wordTopLineHeight = (44.dp - maxOf(candidateItemHeight(candidateTextSize.sp), WORD_TOP_LINE_MIN_ROW))
         .coerceAtMost(WORD_TOP_LINE_MAX)
     val wordTopLineFits = wordTopLineHeight >= WORD_TOP_LINE_MIN
-    val wordTopTopLine = wordTopMode && showPreeditPreview && showInputTextRow && inlinePreeditEditor == null &&
+    val wordTopTopLine = preeditStyle == SettingsPreferences.PREEDIT_STYLE_WORD_TOP &&
+        showPreeditPreview && showInputTextRow && inlinePreeditEditor == null &&
         !tabRotated && stripRowHeight <= 0.dp && wordTopLineFits &&
         (state is CandidateBarState.ChineseCandidates || state is CandidateBarState.AssociationOnly)
     val candidateRowHeight = if (wordTopTopLine) 44.dp - wordTopLineHeight else 44.dp
-    // 放不下顶部一行时的退路：拼音改放候选栏左侧（11-19 版）。
-    val wordTopLeftFallback = wordTopMode && pinyinTabMode && stripRowHeight <= 0.dp && !wordTopTopLine
-    val stripInRow = stripRowHeight > 0.dp && (wordTopMode || previewPrefs.preeditStyle == SettingsPreferences.PREEDIT_STYLE_STRIP)
+    // 拼音位置统一由 PREEDIT_STYLE_* 决定（12-23 M-3：气泡 / 小签 / 方块 / 整行 / 字顶），一次算好再按它画，
+    // 不再在气泡、小签、整行、字顶之间交叉判断布尔值。
+    val preeditPlacement = when {
+        // 字顶那一行在候选栏内部：没在打字时也留着，免得候选上下跳。
+        wordTopTopLine -> PreeditPlacement.WordTopLine
+        !showPreedit -> PreeditPlacement.Hidden
+        tabRotated || !previewPrefs.preeditOnTopLine -> PreeditPlacement.Bubble
+        inlinePreeditEditor != null -> PreeditPlacement.Hidden
+        // 字顶放不下顶部一行时的退路：拼音改放候选栏左侧（11-19 版）。
+        preeditStyle == SettingsPreferences.PREEDIT_STYLE_WORD_TOP -> PreeditPlacement.WordTopLeft
+        stripRowHeight > 0.dp && preeditStyle == SettingsPreferences.PREEDIT_STYLE_STRIP -> PreeditPlacement.StripRow
+        else -> PreeditPlacement.Tab
+    }
     // 中缝从候选行开始，避免居中的短拼音被整段挖掉，点击拼音也不能穿到宿主。
     // 只在这一行有字（拼音、点开的编辑条）时这样；没在打字时这一行是空的，跟着候选栏一起挖开，
     // 不然空闲时一条底色横跨中缝（#848）。行高照留，键盘不跳。
-    val stripHoldsText = stripRowHeight > 0.dp && ((stripInRow && pinyinTabMode) || inlinePreeditEditor != null)
+    val stripHoldsText = stripRowHeight > 0.dp && (preeditPlacement == PreeditPlacement.StripRow || inlinePreeditEditor != null)
     val stripHeightPx = with(LocalDensity.current) { stripRowHeight.roundToPx().toFloat() }
     val gapTopInsetPx = if (stripHoldsText) stripHeightPx else 0f
     SideEffect {
@@ -649,14 +659,14 @@ fun CandidateBar(
     if (stripRowHeight > 0.dp) {
         // 留着的这一行一直在（不是打字时才有），免得每打一个词键盘和应用就上下跳一次；没在打字时是空的一截键盘。
         Box(Modifier.fillMaxWidth().height(stripRowHeight).glassTextHalo(textSurface?.halo).testTag("preedit-strip-row")) {
-            if (stripInRow && pinyinTabMode) {
+            if (preeditPlacement == PreeditPlacement.StripRow) {
                 androidx.compose.runtime.CompositionLocalProvider(LocalPreeditToneText provides toneText) {
                     val (label, corrected) = preeditLineLabel(state, preeditText, protectedVisuals.textColor, protectedVisuals.accentColor, preeditConfirmedBase, preeditConfirmedLength)
                     PreeditStripRow(LocalPreeditToneText.current?.let { label.withSameLengthText(it) } ?: label,
                         protectedVisuals.textColor,
-                        if (wordTopMode) SettingsPreferences.PREEDIT_ALIGN_LEFT else previewPrefs.preeditAlign,
+                        previewPrefs.preeditAlign,
                         horizontalPadding + 8.dp, onEditPreedit, corrected,
-                        fontSizeSp = if (wordTopMode) PREEDIT_WORD_TOP_TEXT_SP else PREEDIT_TAB_TEXT_SP)
+                        fontSizeSp = PREEDIT_TAB_TEXT_SP)
                 }
             }
         }
@@ -677,14 +687,13 @@ fun CandidateBar(
     ) {
         androidx.compose.runtime.CompositionLocalProvider(LocalPreeditToneText provides toneText) {
             // 气泡：默认；选了小签但悬浮键盘转了角度时也用气泡（「候选栏左侧」11-20 他要求去掉）。
-            PreeditBubbleHost(showPreedit && (!previewPrefs.preeditOnTopLine || tabRotated)) { hidden ->
+            PreeditBubbleHost(preeditPlacement == PreeditPlacement.Bubble) { hidden ->
                 PreeditPreview(preeditText, protectedVisuals, onEditPreedit,
                     floatingPreeditColor(themeSurface, visuals.preeditBackgroundColor), hidden, previewPrefs.preeditAlign,
                     preeditConfirmedLength, horizontalPadding, correctionMarks = bubbleCorrection)
             }
-            // 整行排进了上面那一行时不再另弹小窗；字顶显示（12-17 他：拼音栏不该出现）也不另弹浮窗，
-            // 拼音只画在候选栏内部候选字上方那一小行。
-            PreeditBubbleHost(pinyinTabMode && !stripInRow && !wordTopMode) { hidden ->
+            // 整行排进了上面那一行、字顶显示（12-17 他：拼音栏不该出现）都不另弹浮窗，只有小签/方块这里弹。
+            PreeditBubbleHost(preeditPlacement == PreeditPlacement.Tab) { hidden ->
                 // 首选是纠错来的：小签显示纠正后的读音，改动的字母标红。
                 val tabColor = preeditTabColor(themeSurface)
                 val tabText = readableThemeText(protectedVisuals.textColor, tabColor.copy(alpha = 1f))
@@ -695,7 +704,7 @@ fun CandidateBar(
                     with(LocalDensity.current) { barWidthPx.toDp() }, onEditPreedit, hidden, corrected)
             }
         }
-        if (wordTopTopLine) {
+        if (preeditPlacement == PreeditPlacement.WordTopLine) {
             // 11-19/20 版的字顶一行：拼音小字压在候选栏顶部这一条里，候选行让到下面，两者不重叠。
             val lineColor = protectedVisuals.textColor.copy(alpha = 0.75f)
             val lineSize = with(LocalDensity.current) {
@@ -867,7 +876,7 @@ fun CandidateBar(
                     else -> {}
                 }
             }
-            if (wordTopLeftFallback) {
+            if (preeditPlacement == PreeditPlacement.WordTopLeft) {
                 // 字太大放不下顶部一行时退回候选栏左侧（11-19 版）：拼音照样在键盘里，点一下打开编辑。
                 val (label, _) = preeditLineLabel(state, preeditText, protectedVisuals.textColor, protectedVisuals.accentColor, preeditConfirmedBase, preeditConfirmedLength)
                 Box(Modifier.widthIn(max = minOf(108.dp, toolbarRowWidth * 0.32f)).height(44.dp)
@@ -1733,22 +1742,36 @@ internal const val PREEDIT_TAB_TEXT_SP = 16f
 /** 「整行」时键盘加高的那一行有多高（dp，真实尺寸，不跟候选栏放大）。和小签同高，字 16sp，点得到。 */
 internal const val PREEDIT_STRIP_ROW_DP = 26
 
-/** 「字顶显示」（12-16 第三种编码显示）：拼音在候选字正上方一小行，字比整行小，不另加气泡。 */
-internal const val PREEDIT_WORD_TOP_ROW_DP = 12
-internal const val PREEDIT_WORD_TOP_TEXT_SP = 11f
 /** 字顶显示那一行的上限/下限，以及候选行至少保留的高度（11-19 版：栏高 44dp，放不下就退回候选栏左侧）。 */
 private val WORD_TOP_LINE_MAX = 12.dp
 private val WORD_TOP_LINE_MIN = 9.dp
 private val WORD_TOP_LINE_MIN_ROW = 32.dp
 
 /**
- * 键盘给「整行」或「字顶显示」留的那一行（dp）；没选整行／字顶，或这时排不进键盘里（[available] 为 false：
+ * 拼音在候选栏周围的位置（12-23 M-3）：统一由 [SettingsPreferences.PREEDIT_STYLES] 决定，候选栏只按这一份结果画。
+ */
+private enum class PreeditPlacement {
+    /** 不显示（没在打字、或拼音编辑条接管了）。 */
+    Hidden,
+    /** 浮在键盘上方的气泡（默认；悬浮键盘转了角度时也退回它）。 */
+    Bubble,
+    /** 贴在键盘边上的小签或方块（[PreeditTab] 浮窗）。 */
+    Tab,
+    /** 「整行」：键盘多出来的一整行（[PreeditStripRow]）。 */
+    StripRow,
+    /** 「字顶显示」：候选栏内、候选字正上方一小行。 */
+    WordTopLine,
+    /** 字顶放不下时的退路：候选栏左侧。 */
+    WordTopLeft,
+}
+
+/**
+ * 键盘给「整行」样式留的那一行（dp）；没选整行，或这时排不进键盘里（[available] 为 false：
  * 悬浮键盘转了角度改用气泡、手写全屏、实体键盘的小条、语音收起、调节尺寸中）时是 0。窗口高度（服务）和候选栏里画的那一行用同一个数。
+ * 「字顶显示」画在原有的 44dp 候选栏里面（12-16 他：总高度保持不变），不额外加高。
  */
 internal fun preeditStripRowDp(prefs: KeyboardInputPreferences, available: Boolean): Int = when {
     !available -> 0
-    // 字顶显示画在原有的 44dp 候选栏里面，键盘不再额外加高（12-16 他：总高度保持不变）。
-    prefs.wordTopCode -> 0
     prefs.preeditOnTopLine && prefs.preeditStyle == SettingsPreferences.PREEDIT_STYLE_STRIP -> PREEDIT_STRIP_ROW_DP
     else -> 0
 }

@@ -348,8 +348,6 @@ fun CodeDisplayCard(
     showCodeInInputBox: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    /** 「字顶显示」图例：拼音排在候选字正上方一小行，不在输入框里。 */
-    wordTop: Boolean = false
 ) {
     val primary = MaterialTheme.colorScheme.primary
     val onSurface = MaterialTheme.colorScheme.onSurface
@@ -435,12 +433,12 @@ fun CodeDisplayCard(
                                 verticalArrangement = Arrangement.Center,
                                 modifier = Modifier.padding(vertical = 0.dp)
                             ) {
-                                Row(modifier = Modifier.padding(top = if (wordTop) 1.dp else 2.dp, bottom = if (wordTop) 0.dp else 2.dp)) {
+                                Row(modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)) {
                                     Text(
                                         "shu ru fa",
-                                        fontSize = if (wordTop) 8.sp else 10.sp,
+                                        fontSize = 10.sp,
                                         lineHeight = 1.sp,
-                                        color = onSurface.copy(alpha = if (wordTop) 0.75f else 0.6f)
+                                        color = onSurface.copy(alpha = 0.6f)
                                     )
                                 }
                                 Row(
@@ -495,7 +493,7 @@ fun CodeDisplayCard(
 /**
  * 「拼音位置」的图例卡（11-20 他要的「同样需要设置图例」，和上面「编码显示」两张卡同一种样子）：
  * 上面是应用的输入框，下面是键盘顶（候选栏和一排键），拼音画在各自的位置。
- * [style] 取 SettingsPreferences.PREEDIT_STYLE_*（气泡、圆角小签、贴边方块、顶上一行），[align] 取 PREEDIT_ALIGN_*。
+ * [style] 取 SettingsPreferences.PREEDIT_STYLE_*（气泡、圆角小签、贴边方块、顶上一行、字顶显示），[align] 取 PREEDIT_ALIGN_*。
  */
 @Composable
 fun PreeditStyleCard(
@@ -519,14 +517,16 @@ fun PreeditStyleCard(
     val bubble = style == prefs.PREEDIT_STYLE_BUBBLE
     val strip = style == prefs.PREEDIT_STYLE_STRIP
     val block = style == prefs.PREEDIT_STYLE_BLOCK
+    val wordTop = style == prefs.PREEDIT_STYLE_WORD_TOP
     val left = align == prefs.PREEDIT_ALIGN_LEFT
     val right = align == prefs.PREEDIT_ALIGN_RIGHT
-    // 贴在键盘上的靠边时，键盘那一角画成直角（实际键盘上那一角的圆角被补平）。
-    // 整行是键盘自己多出来的一行（11-23），键盘照旧两角圆、整块加高，不另画一条。
+    // 贴在键盘上的靠边时，键盘那一角画成直角（实际键盘上那一角的圆角被补平），只限小签和方块。
+    // 整行是键盘自己多出来的一行（11-23），字顶画在候选栏里面的顶部，两者键盘照旧两角圆。
+    val tabStyle = !strip && !wordTop && !bubble
     val keyboardCorner = 6.dp
     val keyboardShape = RoundedCornerShape(
-        topStart = if (!strip && !bubble && left) 0.dp else keyboardCorner,
-        topEnd = if (!strip && !bubble && right) 0.dp else keyboardCorner)
+        topStart = if (tabStyle && left) 0.dp else keyboardCorner,
+        topEnd = if (tabStyle && right) 0.dp else keyboardCorner)
     Column(modifier = modifier.testTag(testTag)) {
         Box(Modifier.fillMaxWidth().weight(1f)
             .then(if (isSelected) Modifier.border(2.dp, primary, RoundedCornerShape(12.dp)) else Modifier)) {
@@ -559,7 +559,7 @@ fun PreeditStyleCard(
                         right -> Alignment.End
                         else -> Alignment.CenterHorizontally
                     }
-                    if (!strip) Box(Modifier.align(horizontal)
+                    if (!strip && !wordTop) Box(Modifier.align(horizontal)
                         .padding(start = if (bubble && left) 4.dp else 0.dp, end = if (bubble && right) 4.dp else 0.dp,
                             bottom = if (bubble) 4.dp else 0.dp)
                         .then(if (strip) Modifier.fillMaxWidth() else Modifier)
@@ -583,13 +583,17 @@ fun PreeditStyleCard(
                     // 键盘：（整行时多一行拼音）+ 候选栏 + 一排键
                     Column(Modifier.fillMaxWidth().clip(keyboardShape).background(keyboard)
                         .padding(horizontal = 4.dp, vertical = 3.dp)) {
-                        if (strip) Box(Modifier.fillMaxWidth().height(12.dp).padding(horizontal = 2.dp),
+                        if (strip || wordTop) Box(Modifier.fillMaxWidth().height(if (strip) 12.dp else 9.dp)
+                            .padding(horizontal = 2.dp),
                             contentAlignment = when {
+                                wordTop -> Alignment.CenterStart
                                 left -> Alignment.CenterStart
                                 right -> Alignment.CenterEnd
                                 else -> Alignment.Center
                             }) {
-                            Text("shu'ru'fa", fontSize = 9.sp, lineHeight = 11.sp, color = onSurface, maxLines = 1)
+                            Text("shu'ru'fa", fontSize = if (strip) 9.sp else 8.sp,
+                                lineHeight = if (strip) 11.sp else 9.sp,
+                                color = if (wordTop) onSurface.copy(alpha = 0.75f) else onSurface, maxLines = 1)
                         }
                         Row(Modifier.fillMaxWidth().height(18.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.clip(RoundedCornerShape(4.dp)).background(primary.copy(alpha = 0.15f))

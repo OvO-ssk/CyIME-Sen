@@ -416,8 +416,7 @@ private fun LayoutDisplayPage(
                             modifier = Modifier.padding(start = 16.dp, bottom = 12.dp)
                         )
 
-                        // 三张图例卡排两列：前两张一行，字顶显示另起一行占左半（12-16 他：
-                        // 挤成三列会把前两张预览图压小）。宽度仍各占一半，和下面的样式卡两列对齐。
+                        // 两张图例卡并排（「字顶显示」12-23 并入下面「拼音位置」的样式卡里）。
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -451,26 +450,6 @@ private fun LayoutDisplayPage(
                                     modifier = Modifier.weight(1f)
                                 )
                             }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(150.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                CodeDisplayCard(
-                                    title = "字顶显示",
-                                    isSelected = inputTextLocation == SettingsPreferences.INPUT_TEXT_WORD_TOP,
-                                    showCodeInInputBox = false,
-                                    wordTop = true,
-                                    onClick = {
-                                        inputTextLocation = SettingsPreferences.INPUT_TEXT_WORD_TOP
-                                        SettingsPreferences.setInputTextLocation(context, SettingsPreferences.INPUT_TEXT_WORD_TOP)
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                )
-                                // 右半留空：第三张和上面两张一样半宽，不单独拉成整行大图。
-                                Spacer(Modifier.weight(1f))
-                            }
                         }
                     }
 
@@ -480,9 +459,9 @@ private fun LayoutDisplayPage(
                             showPreview, { showPreview = it; SettingsPreferences.setShowPreeditPreview(context, it) })
                         if (showPreview) {
                         if (inputTextLocation == SettingsPreferences.INPUT_TEXT_CANDIDATE_BAR) {
-                            // 拼音位置三选一（11-19）：默认照旧浮在键盘上方的气泡；「紧贴候选上方」是贴在键盘边框上的小签（11-20 他按微信那张图定的）；
-                            // 「候选栏左侧」11-20 他要求去掉，存过的（含老开关「拼音放在键盘内」）按小签读。两张图例卡，和上面「编码显示」一个样（11-20「同样需要设置图例」）。
-                            // 11-21 他：「总共是 4 种样式，每种都能调整位置，左中右」——四张样式卡（两行），下面三张靠哪边的卡。
+                            // 拼音位置：默认浮在键盘上方的气泡；「小标签」贴在键盘边框上（11-20 他按微信那张图定的）；
+                            // 「候选栏左侧」11-20 他要求去掉，存过的（含老开关「拼音放在键盘内」）按小签读；
+                            // 12-23 起「字顶显示」也并入这里（原「编码显示」里的第三张卡），五种样式每种都能调靠左、居中、靠右（字顶固定靠左）。
                             var preeditStyle by remember { mutableStateOf(SettingsPreferences.preeditStyle(context)) }
                             var preeditAlign by remember { mutableStateOf(SettingsPreferences.preeditAlign(context)) }
                             val styles = listOf(
@@ -490,6 +469,7 @@ private fun LayoutDisplayPage(
                                 Triple(SettingsPreferences.PREEDIT_STYLE_LINE, "小标签", "贴着键盘上边，和拼音一样宽，不挡输入框"),
                                 Triple(SettingsPreferences.PREEDIT_STYLE_BLOCK, "方块", "比小标签更高、字更大，不挡输入框"),
                                 Triple(SettingsPreferences.PREEDIT_STYLE_STRIP, "整行", "键盘加高一行放拼音，和键盘连成一块。"),
+                                Triple(SettingsPreferences.PREEDIT_STYLE_WORD_TOP, "字顶显示", "拼音排在候选字正上方一小行，不挡输入框，键盘也不加高。"),
                             )
                             val aligns = listOf(
                                 SettingsPreferences.PREEDIT_ALIGN_LEFT to "靠左",
@@ -507,6 +487,8 @@ private fun LayoutDisplayPage(
                                                 onClick = { preeditStyle = style; SettingsPreferences.setPreeditStyle(context, style) },
                                                 modifier = Modifier.weight(1f), align = preeditAlign)
                                         }
+                                        // 五个样式最后一行落单的那张照旧占半宽，不单独拉成整行大图。
+                                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                                     }
                                 }
                                 styles.firstOrNull { it.first == preeditStyle }?.let { (_, _, description) ->
@@ -514,16 +496,19 @@ private fun LayoutDisplayPage(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
                                 }
                             }
-                            Column(Modifier.fillMaxWidth().settingsSearchAnchor("拼音靠哪边", bleed = 16.dp, bleedVertical = 6.dp)
-                                .padding(horizontal = 16.dp, vertical = 8.dp)) {
-                                Text("拼音靠哪边", style = MaterialTheme.typography.titleSmall)
-                                // 140dp：贴边方块比小签高一截（11-21 图例按实际比例画），130dp 时方块会把键盘挤出卡片。
-                                Row(Modifier.fillMaxWidth().height(140.dp).padding(top = 8.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    aligns.forEach { (align, label) ->
-                                        PreeditStyleCard(title = label, style = preeditStyle, isSelected = preeditAlign == align,
-                                            onClick = { preeditAlign = align; SettingsPreferences.setPreeditAlign(context, align) },
-                                            modifier = Modifier.weight(1f), align = align, testTag = "preedit-align:$align")
+                            // 「字顶显示」固定排在左侧，不需要选靠哪边。
+                            if (preeditStyle != SettingsPreferences.PREEDIT_STYLE_WORD_TOP) {
+                                Column(Modifier.fillMaxWidth().settingsSearchAnchor("拼音靠哪边", bleed = 16.dp, bleedVertical = 6.dp)
+                                    .padding(horizontal = 16.dp, vertical = 8.dp)) {
+                                    Text("拼音靠哪边", style = MaterialTheme.typography.titleSmall)
+                                    // 140dp：贴边方块比小签高一截（11-21 图例按实际比例画），130dp 时方块会把键盘挤出卡片。
+                                    Row(Modifier.fillMaxWidth().height(140.dp).padding(top = 8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        aligns.forEach { (align, label) ->
+                                            PreeditStyleCard(title = label, style = preeditStyle, isSelected = preeditAlign == align,
+                                                onClick = { preeditAlign = align; SettingsPreferences.setPreeditAlign(context, align) },
+                                                modifier = Modifier.weight(1f), align = align, testTag = "preedit-align:$align")
+                                        }
                                     }
                                 }
                             }

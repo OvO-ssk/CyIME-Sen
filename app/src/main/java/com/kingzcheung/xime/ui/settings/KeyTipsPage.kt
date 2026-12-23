@@ -61,19 +61,16 @@ internal fun keyTipGroups(settings: KeyboardInputPreferences): List<KeyTipGroup>
         }),
         KeyTipGroup("九键", buildList {
             add(KeyTip("按住 !@# 拖到数字键上松手", "1 关闭、2 刷新、3 重做、4 全选、5 剪切、6 查找、7 撤销、8 复制、9 粘贴。"))
-            // 「去掉 0 键，回车加高」开着时没有「下一项」键，这两条不写（用户 11-15）。
-            if (!settings.t9MergeZeroIntoEnter) {
-                add(KeyTip("长按「下一项」", "同按住 Shift，候选换成英文。"))
-                add(KeyTip("从「下一项」拖到候选上松手", "这条候选有英文就上屏英文。"))
-            } else if (com.kingzcheung.xime.ui.keyboard.KeySlide.CORNER in settings.keySlides[com.kingzcheung.xime.ui.keyboard.SlideKeyboard.T9]) {
+            if (settings.t9MergeZeroIntoEnter &&
+                com.kingzcheung.xime.ui.keyboard.KeySlide.CORNER in settings.keySlides[com.kingzcheung.xime.ui.keyboard.SlideKeyboard.T9]) {
                 add(KeyTip("回车${if (settings.reverseSymbolSwipe) "上拉" else "下拉"}", "打 0，打字选词时不接。0 键已去掉，见「九键与 14 键 › 去掉 0 键，回车加高」。",
                     listOf("九键与 14 键 › 去掉 0 键，回车加高")))
             }
-            // 「空格上滑输入 0」开着时（用户 11-22，默认关）写上空格上滑，以及 0 键没有候选时是 delete（12-13 他改的）。
+            // 「空格上滑输入 0」开着时（用户 11-22，默认关）写上空格上滑，以及 0 键是 delete 键（12-13 他改的）。
             if (settings.t9SpaceSwipeUpZero) {
                 add(KeyTip("空格上滑", "打 0，打字时不接。见「九键与 14 键 › 空格上滑输入 0」。",
                     listOf("九键与 14 键 › 空格上滑输入 0")))
-                if (!settings.t9MergeZeroIntoEnter) add(KeyTip("没有候选时点［delete］键", "删除一个字符，和上面那格删除键一样。"))
+                if (!settings.t9MergeZeroIntoEnter) add(KeyTip("点［delete］键", "拼写中当退格删编码，空闲时删光标右边一个字。"))
             }
         }),
         KeyTipGroup("其他按键", listOf(

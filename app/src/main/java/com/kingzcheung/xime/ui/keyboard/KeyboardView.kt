@@ -694,8 +694,6 @@ fun KeyboardView(
         temporaryExtraHeightDp = clipboardSearchExtraHeight(
             state.isFloatingMode && state.clipboardSearchVisible, state.clipboardSearchResultsHeight,
             state.clipboardSearchInline) + state.preeditStripDp,
-        bottomContentPaddingDp = renderedBottomPaddingDp,
-        bottomKeyClearance = floatingBottomClearance,
         fixedWidthDp = state.fixedWidthDp,
         fixedOffsetX = state.fixedOffsetX,
         resolvedWidthDp = state.keyboardWidthDp,
