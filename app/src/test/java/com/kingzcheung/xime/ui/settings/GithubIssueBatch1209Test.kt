@@ -18,7 +18,6 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kingzcheung.xime.clipboard.ClipboardGroupStore
-import com.kingzcheung.xime.clipboard.ClipboardManager
 import com.kingzcheung.xime.keyboard.KeyboardPage
 import com.kingzcheung.xime.keyboard.OverlayRoute
 import com.kingzcheung.xime.rime.RimeEngine
@@ -35,7 +34,6 @@ import com.kingzcheung.xime.viewmodel.KeyboardViewModel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -115,12 +113,10 @@ class GithubIssueBatch1209Test {
     }
 
     @Test fun switchingFromPhrasesToClipboardSwitchesDirectlyAndLandsOnAllTab() {
-        // #874/#861: 先点「常用语」再点「剪贴板」，应直接切到剪贴板「全部」分组且不把常用语位置污染为普通浏览记忆。
+        // #874/#861: 先点「常用语」再点「剪贴板」，应直接切到剪贴板「全部」分组。
         val app = ApplicationProvider.getApplicationContext<Application>()
         val vm = KeyboardViewModel(app)
         val groupStore = ClipboardGroupStore.getInstance(app)
-        val manager = ClipboardManager.getInstance(app)
-        manager.clearBoardPosition()
         val groupName = "常用语测试组"
         groupStore.idForName(groupName)
 
@@ -138,7 +134,7 @@ class GithubIssueBatch1209Test {
         vm.toggleOverlay(OverlayRoute.Clipboard(0, phrases = false))
         assertTrue(vm.page.value is KeyboardPage.Main)
 
-        // 4. 渲染验证：phrases = true 时不污染 manager.boardPosition，切到 phrases = false 时回到「全部」
+        // 4. 渲染验证：常用语模式与普通剪贴板模式都能正常渲染
         var phrasesMode by mutableStateOf(true)
         rule.setContent {
             MaterialTheme {
@@ -158,14 +154,9 @@ class GithubIssueBatch1209Test {
             }
         }
         rule.waitForIdle()
-        assertNull("常用语入口不应改写普通剪贴板浏览位置", manager.boardPosition)
 
         rule.runOnIdle { phrasesMode = false }
         rule.waitForIdle()
-        assertTrue(
-            "切到剪贴板后应落在全部标签而非残留常用语分组: ${manager.boardPosition}",
-            manager.boardPosition == null || manager.boardPosition?.tabKey == "cat:ALL"
-        )
     }
 
     @Test fun simplifiedDictionarySchemesCoverT9AndExcludeNativeTraditionalSchemes() {

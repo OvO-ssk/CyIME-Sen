@@ -11,7 +11,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import kotlin.math.abs
 
 /**
- * 文字条左右滑：右滑收藏到常用语并自动缩回，左滑拉出右侧三个快捷键。
+ * 文字条左右滑：右滑收藏到收藏分组并自动缩回，左滑拉出右侧三个快捷键。
  * 只吞掉已判定为横向的手势，纵向滚动和面板收起照旧由父级处理。
  *
  * 用户 12-06 反馈「左右拖动仍然抽搐」，这里改掉两处会看到跳变的写法：

@@ -105,7 +105,7 @@ internal fun ConnectedClipboardBoard(
     onAddPinned: (() -> Unit)? = null, onEditText: ((Long, String, String) -> Unit)? = null,
     onRecognizeDocument: (() -> Unit)? = null,
     onOpenSearch: (() -> Unit)? = null,
-    /** 功能条2 的「收藏」：存进常用语。 */
+    /** 功能条2 的「收藏」：存进收藏分组。 */
     onAddQuickSend: ((String, String) -> Unit)? = null,
     /** 功能条2 的「复制」：写回系统剪贴板（历史不新增，去重靠 ClipboardManager）。 */
     onCopyText: ((String) -> Unit)? = null,
@@ -117,7 +117,7 @@ internal fun ConnectedClipboardBoard(
     liveQuery: ClipboardLiveQuery? = null,
     /** False in a short search results area (phone landscape): no category row, records only. */
     showControls: Boolean = true,
-    /** True when opened from the toolbar 常用语 button (#874): opens on the first group without polluting ordinary clipboard position. */
+    /** True when opened from the toolbar 收藏 button (#874): opens on the first group. */
     phrases: Boolean = false,
     /**
      * 点记录下的一小块上屏（他 12-13，参照微信输入法）：(那一段, 原来那条记录)。按粘贴上屏，固定/分组记录照旧不进学习。
@@ -206,7 +206,7 @@ internal fun ConnectedClipboardBoard(
     var bar2Actions by remember(prefs) { mutableStateOf(ClipboardQuickBarConfig.read(prefs, 2)) }
     // A search submitted from the keyboard search bar shows only its matches (fixed records too).
     val boardQuery by manager.boardQuery.collectAsState()
-    // 常用语、图片、表单返回和搜索都有明确的打开位置，不能被上次普通浏览覆盖，也不能反过来把常用语位置写成普通浏览记忆（#874）。
+    // 收藏、图片、表单返回和搜索都有明确的打开位置；收藏入口总是落在最前面的分组。
     val phrasesTab = remember(phrases, groups) {
         if (phrases && showControls) clipboardTabs(groups).firstOrNull { it is ClipboardTab.Group }?.key else null
     }
@@ -469,9 +469,9 @@ internal fun ClipboardBoardView(
     onRecognizeDocument: (() -> Unit)? = null,
     /** 长按菜单的「翻译」；null 不显示。密码记录没有这一项。 */
     onTranslateText: ((String) -> Unit)? = null,
-    /** 右滑和功能条2 的「收藏」：加入/移出常用语分组。 */
+    /** 右滑和功能条2 的「收藏」：加入/移出收藏分组。 */
     onToggleFavorite: (String, Boolean) -> Unit = { _, _ -> },
-    /** 当前常用语分组 id；成员在这条记录上有黄星。 */
+    /** 当前收藏分组 id；成员在这条记录上有黄星。 */
     favoriteGroupId: String? = null,
     /** 展开功能条2 的「复制」：写回系统剪贴板。 */
     onCopyText: ((String) -> Unit)? = null,
@@ -528,7 +528,7 @@ internal fun ClipboardBoardView(
     groups: ClipboardGroupState = ClipboardGroupState(),
     /** Tab key to open on instead of 全部 / 图片 (back from the add / edit form). */
     initialTabKey: String? = null,
-    /** 工具栏点「常用语」打开但用户尚未建任何分组时，在「全部」顶上给一行新建分组提示（#1135）。 */
+    /** 工具栏点「收藏」打开但用户尚未建任何分组时，在「全部」顶上给一行新建分组提示（#1135）。 */
     phrasesMissingGroup: Boolean = false,
     newCopyAt: Long? = null,
     onCopyLocated: (Long) -> Unit = {},
@@ -1808,7 +1808,7 @@ private fun ClipboardRecordCard(
     imageHeight: ClipboardImageHeight = ClipboardImageHeight.STANDARD, recordsHeightDp: Float = Float.MAX_VALUE,
     /** A kept password not asked to be shown: dots instead of its text (#95). */
     masked: Boolean = false,
-    /** 在常用语分组里：文字前的小黄星。 */
+    /** 在收藏分组里：文字前的小黄星。 */
     favorite: Boolean = false,
     /** 展开后外层已经画了整张卡片，这里只画内容。 */
     transparent: Boolean = false,

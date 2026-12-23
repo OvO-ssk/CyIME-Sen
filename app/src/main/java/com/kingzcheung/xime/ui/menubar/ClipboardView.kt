@@ -91,7 +91,7 @@ fun ClipboardView(
     onFeedback: (() -> Unit)? = null,
 ) {
     // Old tab 1 bookmarks now open the same pinned clipboard records.
-    // 常用语（phrases = true）与剪贴板（phrases = false）直接互切时重新按各自入口初始化分组定位（#874）。
+    // 收藏（phrases = true）与剪贴板（phrases = false）直接互切时重新按各自入口初始化分组定位（#874）。
     androidx.compose.runtime.key(phrases) {
         ConnectedClipboardBoard(clipboardItems, selectedTab == 2, imagesExpanded,
             onBack = { onBack?.invoke() }, onQuickSend = {},
