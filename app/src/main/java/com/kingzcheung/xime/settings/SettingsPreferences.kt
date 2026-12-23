@@ -743,8 +743,11 @@ object SettingsPreferences {
      * 原来默认 100%（10-31「透了看着乱」改的实底）；手动拖过滑条的保留自己的值。
      */
     const val DEFAULT_PREEDIT_BUBBLE_OPACITY = 0.8f
+    /** 把浮点设置值夹到范围里并按 [steps] 档四舍五入（非有限值回 [fallback]）。 */
+    internal fun snapToSteps(value: Float, fallback: Float, min: Float, max: Float, steps: Float): Float =
+        if (!value.isFinite()) fallback else kotlin.math.round(value.coerceIn(min, max) * steps) / steps
     fun normalizePreeditBubbleOpacity(value: Float): Float =
-        if (!value.isFinite()) DEFAULT_PREEDIT_BUBBLE_OPACITY else kotlin.math.round(value.coerceIn(0.2f, 1f) * 20f) / 20f
+        snapToSteps(value, DEFAULT_PREEDIT_BUBBLE_OPACITY, 0.2f, 1f, 20f)
     fun preeditBubbleOpacity(context: Context) =
         normalizePreeditBubbleOpacity(getPrefs(context).getFloat(KEY_PREEDIT_BUBBLE_OPACITY, DEFAULT_PREEDIT_BUBBLE_OPACITY))
     fun setPreeditBubbleOpacity(context: Context, opacity: Float) =
@@ -757,7 +760,7 @@ object SettingsPreferences {
     const val DEFAULT_PREEDIT_BUBBLE_SIZE = 1f
     const val MIN_PREEDIT_BUBBLE_SIZE = 0.3f
     fun normalizePreeditBubbleSize(value: Float): Float =
-        if (!value.isFinite()) DEFAULT_PREEDIT_BUBBLE_SIZE else kotlin.math.round(value.coerceIn(0.3f, 1f) * 10f) / 10f
+        snapToSteps(value, DEFAULT_PREEDIT_BUBBLE_SIZE, 0.3f, 1f, 10f)
     fun preeditBubbleSize(context: Context) =
         normalizePreeditBubbleSize(getPrefs(context).getFloat(KEY_PREEDIT_BUBBLE_SIZE, DEFAULT_PREEDIT_BUBBLE_SIZE))
     fun setPreeditBubbleSize(context: Context, size: Float) =

@@ -168,8 +168,6 @@ internal fun FloatingKeyboardContainer(
     fixedOffsetX: Int = 0,
     resolvedWidthDp: Int = 0,
     dockTarget: KeyboardDockTarget? = null,
-    bottomContentPaddingDp: Int = 0,
-    bottomKeyClearance: State<Float>? = null,
     /** 悬浮卡片绕自身中心的旋转角（顺时针为正，-90..90）。 */
     rotationDegrees: Float = 0f,
     /** 调节界面里正在调的旋转角；非空时代替 [rotationDegrees]，只在图层里读，转动时不重组键盘。 */
@@ -523,8 +521,6 @@ internal fun FloatingKeyboardContainer(
         val capInset = remember { mutableFloatStateOf(0f) }
         // 比正常最矮还矮时键区整块按比例缩小（拖角、调节界面预览时跟着拖出来的大小走）；拖动条不缩，照样好抓。
         val contentScale = floatingContentScale(cardTotalHeight.value - footerDp - temporaryExtraHeightDp)
-        val dragAreaHeight = floatingDragAreaHeightDp((bottomContentPaddingDp * contentScale).roundToInt(),
-            bottomKeyClearance?.value ?: 0f, cardTotalHeight.value, footerDp).dp
         val horizontalTravel = ((maxWidth.value - normalRect.width / density.density) / 2f).coerceAtLeast(0f)
         val minimumY = minOffsetY.coerceIn(0, maxHeight.value.roundToInt().coerceAtLeast(0)).toFloat()
         val maxOffsetY = (maxHeight.value - cardTotalHeight.value).coerceAtLeast(minimumY)
@@ -598,8 +594,8 @@ internal fun FloatingKeyboardContainer(
             autoDimPrefs.registerOnSharedPreferenceChangeListener(listener)
             onDispose { autoDimPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
         }
-        // 最后一次交互的时刻（普通数组，不是 State：每一下触摸都写状态会把整块键盘重组一遍）。
-        val lastTouchAt = remember { longArrayOf(0L) }
+        // 交互通知（合并成一个待处理信号，不写 State：每一下触摸都写状态会把整块键盘重组一遍）。
+        val idleTouch = remember { kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED) }
         var dimmed by remember { mutableStateOf(false) }
         val idleDimCallback by rememberUpdatedState(onIdleDim)
         fun reportDim(next: Boolean) {
@@ -614,11 +610,16 @@ internal fun FloatingKeyboardContainer(
                 reportDim(false)
                 return@LaunchedEffect
             }
-            lastTouchAt[0] = android.os.SystemClock.uptimeMillis()
-            // 只在这里轮询，状态只在「要不要变淡」翻转时写一次。
+            reportDim(false)
+            // 一次性等待（12-23 清理 M-5）：有交互就重新计时，超过 3 秒没交互才变淡，淡了再等下一次交互恢复，
+            // 不再每 250ms 醒一次轮询。
             while (true) {
-                reportDim(android.os.SystemClock.uptimeMillis() - lastTouchAt[0] >= FLOATING_IDLE_DIM_MS)
-                kotlinx.coroutines.delay(250)
+                val touched = kotlinx.coroutines.withTimeoutOrNull(FLOATING_IDLE_DIM_MS) { idleTouch.receive() }
+                if (touched == null) {
+                    reportDim(true)
+                    idleTouch.receive()
+                    reportDim(false)
+                }
             }
         }
         // 有任何手指按下就算一次交互（Initial 阶段看得到，也不吃掉按键的手势）。
@@ -626,9 +627,7 @@ internal fun FloatingKeyboardContainer(
             awaitPointerEventScope {
                 while (true) {
                     val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                    if (event.changes.any { it.changedToDownIgnoreConsumed() }) {
-                        lastTouchAt[0] = android.os.SystemClock.uptimeMillis()
-                    }
+                    if (event.changes.any { it.changedToDownIgnoreConsumed() }) idleTouch.trySend(Unit)
                 }
             }
         } else Modifier
@@ -721,30 +720,19 @@ internal fun FloatingKeyboardContainer(
                 .height(footerDp.dp.coerceAtMost(cardTotalHeight))
                 .testTag("floating-footer-background")
                 .then(if (backgroundBleed.consumed) Modifier else Modifier.keyboardPanelBackground(backgroundColor)))
-            // 12-13 他：「拖动条的位置改到键盘最上方」——悬浮时小横条画在卡片顶上正中（拖动条也挪过去），
-            // 固定键盘、调节预览时还是原来底部那一条。
-            if (isFloatingMode) {
-                // 顶部这条只占中间一小块宽：候选栏、拼音条的事照旧点得到，只有横条那一小段是拖动区。
-                Box(Modifier.align(Alignment.TopCenter).width(FLOATING_TOP_DRAG_WIDTH_DP.dp)
-                    .height(FLOATING_TOP_DRAG_HEIGHT_DP.dp)
-                    .offset(y = (-FLOATING_TOP_DRAG_NUDGE_DP).dp)
-                    .testTag("floating-footer"), contentAlignment = Alignment.Center) {
-                    if (!hideDragBar) FloatingFooterIndicator(geometryLocked, dragIndicatorColor, FLOATING_TOP_DRAG_HEIGHT_DP, lockNudge)
-                }
-            } else {
-                // 拖动区从最下一排的键帽下沿算起，小横条在这一段里居中；键帽下沿以下仍接按键触摸。
-                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .height((dragAreaHeight + capInset.floatValue.dp).coerceAtMost(cardTotalHeight))
-                    .testTag("floating-footer"), contentAlignment = Alignment.Center) {
-                    if (!hideDragBar) FloatingFooterIndicator(geometryLocked, dragIndicatorColor, footerDp.toFloat(), lockNudge)
-                }
+            // 12-13 他：「拖动条的位置改到键盘最上方」；12-23 固定键盘也统一到顶部，底部不再画拖动条。
+            // 顶部这条只占中间一小块宽：候选栏、拼音条的事照旧点得到，只有横条那一小段是拖动区。
+            Box(Modifier.align(Alignment.TopCenter).width(FLOATING_TOP_DRAG_WIDTH_DP.dp)
+                .height(FLOATING_TOP_DRAG_HEIGHT_DP.dp)
+                .offset(y = (-FLOATING_TOP_DRAG_NUDGE_DP).dp)
+                .testTag("floating-footer"), contentAlignment = Alignment.Center) {
+                if (!hideDragBar) FloatingFooterIndicator(geometryLocked, dragIndicatorColor, FLOATING_TOP_DRAG_HEIGHT_DP, lockNudge)
             }
             if (!hideDragBar && previewRect == null) DragBar(
-                modifier = if (isFloatingMode) Modifier.align(Alignment.TopCenter)
+                modifier = Modifier.align(Alignment.TopCenter)
                     .height(FLOATING_TOP_DRAG_HEIGHT_DP.dp)
-                    .offset(y = (-FLOATING_TOP_DRAG_NUDGE_DP).dp)
-                    else Modifier.align(Alignment.BottomCenter).height(dragAreaHeight),
-                narrowWidth = if (isFloatingMode) FLOATING_TOP_DRAG_WIDTH_DP.dp else null,
+                    .offset(y = (-FLOATING_TOP_DRAG_NUDGE_DP).dp),
+                narrowWidth = FLOATING_TOP_DRAG_WIDTH_DP.dp,
                 geometryLocked = geometryLocked,
                 onHoldPhase = {
                     holdPhase = it

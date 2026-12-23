@@ -11,7 +11,10 @@ internal object NineGridFrame {
     const val ACTION = 0.8f
     /** 九键、笔画左栏：上面三排高是符号面板，最下一排是 !@# 键。 */
     const val SIDE_PANEL_ROWS = 3f
-    /** 九键、笔画最下一排：123 | 空格 | 语言；数字键盘底排的两个模式键也是这么宽。 */
+    /**
+     * 旧式底排（12-13 六键底排之前）：123 | 空格 | 语言。
+     * 现在只剩笔画键盘底排、侧栏符号编辑页和注音/注音对齐底排在用；26 键、九键、数字键盘、符号键盘都用下面六键那一套。
+     */
     const val BOTTOM_MODE = 0.8f
     const val BOTTOM_SPACE = 1.8f
     const val BOTTOM_LANGUAGE = 0.8f
@@ -28,7 +31,10 @@ internal object NineGridFrame {
      * 现在站到底排。底排总份数仍是 5.0。
      */
     const val BOTTOM_ENTER = 0.96f
-    /** 底排总份数：5.0 = 0.54×3 + 1.8 + 0.62 + 0.96（同 [BOTTOM_LEAD]/[BOTTOM_SPACE]/[BOTTOM_COMMA]/[BOTTOM_ENTER]）。 */
+    /**
+     * 底排总份数 = SIDE + MAIN + ACTION = 0.8 + 3.4 + 0.8 = 5.0，
+     * 也等于六键底排 0.54×3 + 1.8 + 0.62 + 0.96 = 5.0（同 [BOTTOM_LEAD]/[BOTTOM_SPACE]/[BOTTOM_COMMA]/[BOTTOM_ENTER]）。
+     */
     const val TOTAL_UNITS = SIDE + MAIN + ACTION
     /** 左栏符号面板一屏放几格，多出的上下滑。 */
     const val SIDE_VISIBLE_SLOTS = 4
