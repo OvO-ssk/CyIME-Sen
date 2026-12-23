@@ -34,7 +34,6 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import com.kingzcheung.xime.ui.keyboard.normalizeLetterSwipeDistance
-import com.kingzcheung.xime.ui.keyboard.normalizeCandidateDragPercent
 import com.kingzcheung.xime.ui.keyboard.rememberKeyboardInputPreferences
 import com.kingzcheung.xime.ui.keyboard.toggleKeySlide
 
@@ -252,20 +251,6 @@ internal fun LayoutInputSettingsContent(category: LayoutInputCategory, onBack: (
                             tag = "t9-key-editor-jump",
                             symbolTarget = com.kingzcheung.xime.ui.keyboard.SideSymbolTarget.T9.key,
                         )
-                        HorizontalDivider()
-                        Column(Modifier.settingsSearchAnchor("拖到候选选词的距离").padding(horizontal = 16.dp, vertical = 8.dp)) {
-                            Text("拖到候选选词的距离：键盘的 ${settings.candidateDragPercent.toInt()}%", style = MaterialTheme.typography.titleSmall)
-                            Slider(value = settings.candidateDragPercent,
-                                modifier = Modifier.testTag("t9-candidate-drag-percent"),
-                                // 去掉了 0 键就没有「下一项」可拖，这项不起作用：置灰并写明。
-                                enabled = !settings.t9MergeZeroIntoEnter,
-                                valueRange = 20f..80f, steps = 5,
-                                onValueChange = { settings = settings.copy(candidateDragPercent = normalizeCandidateDragPercent(it)) },
-                                onValueChangeFinished = { settings.save(context) })
-                            Text(if (settings.t9MergeZeroIntoEnter) "已去掉 0 键，这项不起作用"
-                                else "拖动「下一项」超过设定距离时选词",
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
                     })
                     SettingsSection(title = "双字母键", content = {
                         SettingsToggleItem(Icons.TwoTone.SwapHoriz, "左右滑选字母",

@@ -439,7 +439,6 @@ private fun T9KeyboardSwipeOverlay(
                         compactMode = true,
                         candidateState = candidateState,
                         onGestureAction = onGestureAction,
-                        dragArea = { dragArea },
                         ctrlTargets = ctrlTargets,
                     )
                 }
@@ -476,14 +475,11 @@ private fun T9KeyboardSwipeOverlay(
                         compactMode = false,
                         candidateState = candidateState,
                         onGestureAction = onGestureAction,
-                        dragArea = { dragArea },
                         ctrlTargets = ctrlTargets,
                     )
                 }
             }
         }
-        CandidateDragLine(CandidateDropTargets.shared, { dragArea.topLeft },
-            KeyboardThemes.getAccentColor(uiState.themeId, uiState.isDarkTheme), Modifier.matchParentSize())
         ShiftSlideLine(ctrlTargets, { dragArea.topLeft },
             KeyboardThemes.getAccentColor(uiState.themeId, uiState.isDarkTheme), Modifier.matchParentSize())
         if (glide) GlideTrailOverlay(trail, accentColor, Modifier.matchParentSize())
@@ -513,8 +509,6 @@ private fun T9KeyboardContent(
     compactMode: Boolean = false,
     candidateState: State<CandidateState> = remember { mutableStateOf(CandidateState()) },
     onGestureAction: ((GestureAction, String) -> Unit)? = null,
-    /** 键盘区在根布局里的位置：0 键拖动超过它宽或高的一半（设置里可调）才算拖动选词。 */
-    dragArea: () -> Rect = { Rect.Zero },
     /** 按住 !@# 当 Ctrl 的目标（数字键、回车）。 */
     ctrlTargets: ShiftSlideTargets,
 ) {
@@ -858,8 +852,8 @@ private fun T9KeyboardContent(
             shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
             onKeyPressDown = onKeyPressDown, onSwipeStateChange = onSwipeStateChange, onDelete = onDelete,
             compactMode = compactMode, candidateState = candidateState, onGestureAction = onGestureAction,
-            dragArea = dragArea, ctrlTargets = ctrlTargets, commitDirect = commitDirect,
-            zeroSwipes = { swipesFor("0") }, zeroHintShown = hintsActive && swipeHints.up,
+            ctrlTargets = ctrlTargets, commitDirect = commitDirect,
+            zeroSwipes = { swipesFor("0") },
         )
     }
     // ── 底排：六个键，和 26 键同一套 ──
@@ -916,7 +910,7 @@ private fun T9KeyboardContent(
     }
 }
 
-/** 九键右边一列：删除、重输、0 键（下一项）、回车。从 [T9KeyboardContent] 拆出来，行为不变。 */
+/** 九键右边一列：删除、重输、0 键、回车。从 [T9KeyboardContent] 拆出来，行为不变。 */
 @Composable
 private fun T9ActionColumn(
     modifier: Modifier,
@@ -937,15 +931,11 @@ private fun T9ActionColumn(
     compactMode: Boolean,
     candidateState: State<CandidateState>,
     onGestureAction: ((GestureAction, String) -> Unit)?,
-    dragArea: () -> Rect,
     ctrlTargets: ShiftSlideTargets,
     commitDirect: (String) -> Unit,
     /** 0 键的滑动设置，只在有 0 键时才读。 */
     zeroSwipes: () -> T9KeySwipes,
-    /** 合并回车上画不画 0 角标（还要看「上下滑输入符号」）。 */
-    zeroHintShown: Boolean,
 ) {
-    val dragSpace = LocalKeyDragSpace.current
     Column(modifier = modifier) {
         // 按住 !@# 点删除：Ctrl+删除（用户 11-13）；还在打字时照常删编码，九键的删除要先经过它自己的选音节撤回。
         val ctrlDelete: () -> Unit = {
@@ -998,44 +988,23 @@ private fun T9ActionColumn(
             shadowShapeRadius = shadowShapeRadius,
             compactMode = compactMode,
         )
-        // 只在「0 键是不是下一项」变化时重组九键整块，每按一个数字只重组候选栏和左栏。
-        val nextCandidate by remember(candidateState, uiState.inputProfile) {
-            androidx.compose.runtime.derivedStateOf { candidateState.value.usesT9CandidateNavigation(uiState.inputProfile) }
-        }
-        // 长按“下一项”= 按住 Shift：按住期间候选中英对调，松手就恢复（用户 10-30：松手不恢复就再也变不回去）；
-        // 长按那次松手不切下一项。
-        var glossHoldUsed by remember { mutableStateOf(false) }
-        // 「九键去掉 0 键」开着时没有 0 键（用户 11-15，默认关）：下一项、长按换中英、拖到候选都没有，0 在大回车上滑。
+        // 「九键去掉 0 键」开着时没有 0 键（用户 11-15，默认关）：0 在大回车上滑。
+        // 12-23 他确认彻底移除 0 键原来的「下一项」/光标右移（点按、左右滑上一项下一项、长按换中英、拖到候选选词都不再有）。
         val mergeZero = LocalKeyboardInputPreferences.current.t9MergeZeroIntoEnter
         // 「空格上滑输入 0」开着时 0 在空格上滑，这个键转成删除键（12-13 他：原来写的是「→」光标右移，改成 delete）。
-        // 它就是删除键，不管什么时候：点一下删光标右边的字（真 Del，走 delete_forward），
-        // 配置里给 0 配的左右滑（光标左右移）在这一态里整个不接。
-        // 12-13 他：出了候选也别再变「→」（原来 nextCandidate 会把这个键抢走）——delete 优先。
+        // 它就是删除键，不管什么时候：点一下删光标右边的字（真 Del，走 delete_forward），拼写中走九键退格。
         val deleteOnly = LocalKeyboardInputPreferences.current.t9SpaceSwipeUpZero
-        val nextItem = nextCandidate && !deleteOnly
-        androidx.compose.runtime.LaunchedEffect(nextItem, mergeZero) {
-            if (!nextItem || mergeZero) com.kingzcheung.xime.gloss.CandidateGlossary.t9NextHeld.value = false
-        }
-        // 读 revision 让词典加载完成后重组到这里。
-        val glossHoldEnabled = nextItem && com.kingzcheung.xime.gloss.CandidateGlossary.revision
-            .let { com.kingzcheung.xime.gloss.CandidateGlossary.isLoaded }
         if (!mergeZero) NineKeyButton(
-            isTypingKey = !nextItem && !deleteOnly,
-            // 12-20 他：关了「空格上滑输入 0」后 0 键空白——delete 态只画图标不写字，其余状态（含没候选时）键面要写回「0」。
-            digit = "", letters = if (nextItem) "下一项" else if (deleteOnly) "" else "0",
-            icon = when {
-                deleteOnly -> rememberVectorPainter(Icons.AutoMirrored.Filled.Backspace)
-                nextItem -> rememberVectorPainter(Icons.AutoMirrored.Filled.KeyboardArrowRight)
-                else -> null
-            },
-            // 箭头只占图标框中间一小块，按退格等功能图标的视觉高度放大（用户 10-24：太小看不清）；
+            isTypingKey = !deleteOnly,
+            // 12-20 他：关了「空格上滑输入 0」后 0 键空白——delete 态只画图标不写字，其余状态键面写回「0」。
+            digit = "", letters = if (deleteOnly) "" else "0",
+            icon = if (deleteOnly) rememberVectorPainter(Icons.AutoMirrored.Filled.Backspace) else null,
             // delete 态用 [T9DeleteIconDp]，和右栏退格一样大（12-13 他：两个图标大小平均一下）。
-            iconSizeDp = if (deleteOnly) T9DeleteIconDp else T9NextCandidateIconDp,
+            iconSizeDp = T9DeleteIconDp,
             // 12-13 他：这个删除键删的是光标右边的字，退格图标水平翻转过来朝右，一眼看出方向。
             mirrorIcon = deleteOnly,
             onClick = {
                 if (deleteOnly) {
-                    glossHoldUsed = false
                     // 12-16 他：拼写中候选栏有内容时，0 键当 delete 必须走九键自己的退格（控制器删码/撤回部分提交），
                     // 不能发 delete_forward 走通用 Rime 退格：两条队列交叉会把九键状态弄乱（连点会误删/乱选）。
                     // 只有空闲（没编码、没候选）时才是真 Del，删光标右边的字。
@@ -1043,29 +1012,12 @@ private fun T9ActionColumn(
                     val imeActive = cs.isComposing || cs.inputText.isNotEmpty() || cs.preeditText.isNotEmpty() ||
                         cs.pendingEnglishText.isNotEmpty()
                     if (imeActive) onDelete() else onKeyPress("delete_forward")
-                } else if (glossHoldUsed) glossHoldUsed = false
-                else if (nextCandidate) {
-                    callbacks.onDismissPreeditEditor?.invoke()
-                    callbacks.onNextCandidate(candidateState.value)
                 } else commitDirect("0")
             },
             // 12-13 他：这个键当 delete 用时底色要和退格、回车一类（功能键色），不能是字母键的主键盘色。
             backgroundColor = if (deleteOnly) specialKeyBackgroundColor else keyBackgroundColor,
             textColor = if (deleteOnly) specialKeyTextColor else keyTextColor,
-            // 拖出超过键盘一半宽或高（设置里可调）才算拖动选词（画出拖线），拖到候选上松手等于按住 Shift 选它（有英文上屏英文）；
-            // 没拖那么远仍是本键的左滑「上一项」等手势（用户 10-25）。拖动选词和 26 键 Shift 拖动一样不看释义词典：
-            // 注释是拼音时照样选中文候选（用户 10-31：九键拖不动了）；只有长按对调中英要等词典。
-            modifier = Modifier.weight(1f).testTag("t9-zero-key").dragToCandidate(nextItem, dragArea,
-                fraction = LocalKeyboardInputPreferences.current.candidateDragPercent / 100f).t9NextShiftHold(glossHoldEnabled,
-                onDown = { glossHoldUsed = false }, onHeld = { glossHoldUsed = true }),
-            onSwipeLeft = if (nextItem) ({
-                callbacks.onDismissPreeditEditor?.invoke()
-                callbacks.onPreviousCandidate(candidateState.value)
-            }) else null,
-            onSwipeRight = if (nextItem) ({
-                callbacks.onDismissPreeditEditor?.invoke()
-                callbacks.onNextCandidate(candidateState.value)
-            }) else null,
+            modifier = Modifier.weight(1f).testTag("t9-zero-key"),
             onPress = { onKeyPressDown?.invoke("0") },
             onSwipeStateChange = onSwipeStateChange,
             // 删除键态：0 键自己的滑动（光标左右移、上滑符号等）一律不接，换成退格键那一套上下滑
@@ -1773,9 +1725,6 @@ private fun T9MergedEnterOverlay(
     val dragSpace = LocalKeyDragSpace.current
     val swipeHints = rememberSwipeHintsEnabled()
     val scale = LocalKeyboardInputPreferences.current
-    val nextCandidate by remember(candidateState, uiState.inputProfile) {
-        androidx.compose.runtime.derivedStateOf { candidateState.value.usesT9CandidateNavigation(uiState.inputProfile) }
-    }
     // 按住 !@# 点回车、或从 !@# 拖到回车上松手：Ctrl+回车，发送（同 26 键，用户 11-03）。
     val enterTargetId = remember { Any() }
     var enterBounds by remember { mutableStateOf(Rect.Zero) }
@@ -1792,8 +1741,8 @@ private fun T9MergedEnterOverlay(
         text = enterText,
         onClick = onEnter,
         onLongClick = onEnterHold,
-        // 没在选候选时往角标方向滑打 0，方向和 1~9 的数字一样；关了「上下滑输入符号」就不接。
-        onZero = if (!nextCandidate && scale.cornerSymbolInput) ({ commitDirect("0") }) else null,
+        // 往角标方向滑打 0，方向和 1~9 的数字一样；关了「上下滑输入符号」就不接。
+        onZero = if (scale.cornerSymbolInput) ({ commitDirect("0") }) else null,
         showZeroHint = !compactMode && swipeHints.up && scale.cornerSymbolInput,
         backgroundColor = specialKeyBackgroundColor,
         textColor = specialKeyTextColor,

@@ -51,7 +51,6 @@ internal const val T9_DIGIT_LONG_PRESS_MS = 300L
 /** 「长按时长」滑条换算后最短多少（滑条最短 0.1 秒时字母列表算出来 80 毫秒，太快容易误弹）。 */
 internal const val MIN_SCALED_LONG_PRESS_MS = 150L
 
-/** 九键「下一项」拖到候选算拖动选词的距离：键盘区宽或高的 20%–80%，每档 10%，默认 50%（用户 10-25 定的一半）。 */
 /** 角标不透明度：10%~100%，按 5% 一档；读坏了当 100%（原样）。 */
 internal fun normalizeCornerHintOpacity(value: Float): Float =
     if (!value.isFinite()) 1f else (kotlin.math.round(value.coerceIn(0.1f, 1f) * 20f) / 20f)
@@ -62,9 +61,6 @@ internal fun normalizeClearSwipePercent(value: Float): Float =
 
 /** 删除键上下滑要滑过的距离（dp）；100% 就是原来所有按键共用的 80dp。 */
 internal const val CLEAR_SWIPE_BASE_DP = 80f
-
-internal fun normalizeCandidateDragPercent(value: Float): Float =
-    ((value.takeIf { it.isFinite() } ?: 50f).coerceIn(20f, 80f) / 10f).roundToInt() * 10f
 
 /** 手写公式上屏时两边加的 LaTeX 标记。 */
 enum class FormulaDelimiter(val label: String, val open: String, val close: String) {
@@ -385,15 +381,16 @@ data class KeyboardInputPreferences(
     val t9FlickLetters: Boolean = false,
     val t9GlideTyping: Boolean = false,
     /**
-     * 九键去掉 0 键、回车加高占两格（11-15 很多人要，默认关，原来的排法不变）。开了以后「下一项」键没了：
-     * 下一项/上一项、长按换中英、拖到候选上屏英文都不能用；数字 0 改成在回车上滑（数字键盘照旧有 0）。见 [T9_MERGE_ZERO_ENTER_KEY]。
+     * 九键去掉 0 键、回车加高占两格（11-15 很多人要，默认关，原来的排法不变）。
+     * 开了以后数字 0 改成在回车上滑（数字键盘照旧有 0）。见 [T9_MERGE_ZERO_ENTER_KEY]。
      */
     val t9MergeZeroIntoEnter: Boolean = false,
     /** 笔画键盘同款：去掉 0 键、回车加高占两格，0 改成在回车上滑（用户 11-17 转来，默认关）。见 [STROKE_MERGE_ZERO_ENTER_KEY]。 */
     val strokeMergeZeroIntoEnter: Boolean = false,
     /**
-     * 九键空格上滑输入 0（11-22 别人提、他要进 1.15.105，默认关）。开了以后九键右边那个键没有候选时是 delete
-     * （12-13 他改的，原来是「→」光标右移）；和「上滑取消」互锁，见 [InputGestureLocks]。见 [T9_SPACE_UP_ZERO_KEY]。
+     * 九键空格上滑输入 0（11-22 别人提、他要进 1.15.105，默认关）。开了以后九键右边那个键变成 delete 键
+     * （12-13 他改的，原来是「→」光标右移；12-23 去掉 0 键原版「下一项」后照样只在开了这项时变 delete）；
+     * 和「上滑取消」互锁，见 [InputGestureLocks]。见 [T9_SPACE_UP_ZERO_KEY]。
      */
     val t9SpaceSwipeUpZero: Boolean = false,
     /** 长按语言键弹出列表，与空格长按分开设置；默认 0.15 秒（2026-10-13 用户要求）。 */
@@ -402,8 +399,6 @@ data class KeyboardInputPreferences(
     val languageKeyImePicker: Boolean = false,
     /** 按住符号键当 Ctrl；不拖动且在这个时限内松手才打开符号面板，超过时限松手什么都不做；默认 1 秒（2026-10-24 用户要求）。 */
     val symbolKeyHoldSeconds: Float = 1f,
-    /** 九键从「下一项」拖出超过键盘区宽或高的这个百分比才算拖动选词，没拖这么远仍是键自己的左右滑；默认 50（用户 10-31 要求可调）。 */
-    val candidateDragPercent: Float = 50f,
     /** 手写公式上屏时两边的标记，默认 $…$。 */
     val formulaDelimiter: FormulaDelimiter = FormulaDelimiter.DOLLAR,
     /** 移光标时从中间滑到屏幕边缘走几行，按输入框一行能放几个字换算每字距离。 */
@@ -830,7 +825,6 @@ data class KeyboardInputPreferences(
                 languageMenuHoldSeconds = normalizeLanguageMenuHoldSeconds(languageHold),
                 languageKeyImePicker = prefs.getBoolean(LANGUAGE_KEY_IME_PICKER_KEY, false),
                 symbolKeyHoldSeconds = normalizeSymbolKeyHoldSeconds(prefs.getFloat("symbol_key_hold_seconds", 1f)),
-                candidateDragPercent = normalizeCandidateDragPercent(prefs.getFloat("t9_candidate_drag_percent", 50f)),
                 neighborCorrection = prefs.getBoolean("neighbor_correction", true),
                 t9TypingCorrection = prefs.getBoolean(T9_TYPING_CORRECTION_KEY, false),
                 doublePinyinCorrection = prefs.getBoolean(com.kingzcheung.xime.settings.SpellingPatches.DOUBLE_PINYIN_CORRECTION_KEY, false),
@@ -953,7 +947,6 @@ data class KeyboardInputPreferences(
             .putFloat("language_key_hold_seconds", normalizeLanguageMenuHoldSeconds(languageMenuHoldSeconds))
             .putBoolean(LANGUAGE_KEY_IME_PICKER_KEY, languageKeyImePicker)
             .putFloat("symbol_key_hold_seconds", normalizeSymbolKeyHoldSeconds(symbolKeyHoldSeconds))
-            .putFloat("t9_candidate_drag_percent", normalizeCandidateDragPercent(candidateDragPercent))
             .putBoolean("neighbor_correction", neighborCorrection)
             .putBoolean(com.kingzcheung.xime.service.ZhuyinKeys.ALIGNED_LAYOUT_KEY, zhuyinAligned)
             .putBoolean(T9_TYPING_CORRECTION_KEY, t9TypingCorrection)
