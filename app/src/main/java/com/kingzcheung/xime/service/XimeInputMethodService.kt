@@ -2604,26 +2604,13 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         }
     }
 
-    /**
-     * 剪贴板长按「翻译」用的插件：装着并开着的 AI 改写（它的「翻译」动作，用户自己的接口）。
-     * 没有就返回 null，长按菜单里不显示「翻译」。横屏、悬浮也能开（矮屏幕用一行的面板，见 toolPanelCompact）。
-     */
-    internal fun clipboardTranslatePluginId(): String? = "com.kingzcheung.xime.plugin.ai_rewrite".takeIf { id ->
-        SettingsPreferences.isPluginEnabled(this, id) &&
-            ExtensionManager.getAllInstalledPlugins().any { it.id == id }
-    }
-
-    /** 剪贴板长按「翻译」：打开 AI 改写，原文是这条记录，自动翻译；点译文插到光标处。 */
+    /** 剪贴板长按「翻译」：打开输入法自带的独立翻译面板（在线 API 优先，无接口或断网走自带离线翻译），不再跳进 AI 改写。 */
     internal fun translateClipboardText(text: String) {
         if (text.isBlank()) return
-        val pluginId = clipboardTranslatePluginId()
-        if (pluginId == null) {
-            // 没装插件时按钮也要在（用户 12-10：配置了就得显示），点了至少说清楚缺什么。
-            android.widget.Toast.makeText(this, "翻译需要先安装并启用「AI 改写」插件（设置 › 扩展）",
-                android.widget.Toast.LENGTH_LONG).show()
-            return
-        }
-        openToolPanel(pluginId, sourceText = text, startAction = "mode:translate")
+        if (uiState.value.clipboardSearchVisible) closeClipboardSearch(openBoard = false)
+        val route = OverlayRoute.ClipboardTranslate(text)
+        if (keyboardViewModel.page.value is KeyboardPage.Overlay) keyboardViewModel.pushOverlay(route)
+        else keyboardViewModel.showOverlay(route)
     }
 
     /** 剪贴板翻译面板「复制」：复制译文到系统剪贴板并给出简短提示。 */

@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -19,9 +19,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.ContentCopy
@@ -62,6 +63,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kingzcheung.xime.settings.ClipboardWordSegmenter
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * 剪贴板文字的分词页（用户 12-06 照视频改的布局）：
@@ -85,7 +88,7 @@ fun SplitWordsView(
     onFinishCompose: () -> Unit,
     /** 底部「复制」：把选中的文字写回系统剪贴板。 */
     onCopy: ((String) -> Unit)? = null,
-    /** 底部「翻译」：和功能条2 的翻译同一个入口；没有 AI 改写时这一项不出现。 */
+    /** 底部「翻译」：和功能条2 的翻译同一个入口；没有翻译入口时这一项不出现。 */
     onTranslate: ((String) -> Unit)? = null,
     /** 底部「搜索」：拿选中的文字去搜剪贴板。 */
     onSearch: ((String) -> Unit)? = null,
@@ -101,6 +104,9 @@ fun SplitWordsView(
     // 重进时这里本来就是新的一份 state，所以直接把初值写死，不再记到页面外面。
     var byCharacter by remember(text) { mutableStateOf(false) }
     var wordParts by remember(text) { mutableStateOf<List<String>>(emptyList()) }
+    // 按字分不查词库，逐字切开就行（一个 emoji、一个标点都算一块）。以前在 composition 里
+    // 同步切整段，文字一大就把主线程卡住：窗口已长高、旧键盘帧还没被新画面替掉，就被拉长几帧。
+    var charParts by remember(text) { mutableStateOf<List<String>?>(null) }
     var loading by remember(text) { mutableStateOf(true) }
     var error by remember(text) { mutableStateOf<String?>(null) }
     val selectedIndices = remember(text) { mutableStateListOf<Int>() }
@@ -110,15 +116,28 @@ fun SplitWordsView(
         catch (e: Exception) { error = "分词失败：${e.message}" }
         finally { loading = false }
     }
-    // 按字分不查词库，逐字切开就行（一个 emoji、一个标点都算一块）。
-    val charParts = remember(text) { splitByCharacter(text) }
-    val splitParts = if (byCharacter) charParts else wordParts
+    LaunchedEffect(text, byCharacter) {
+        if (!byCharacter || charParts != null) return@LaunchedEffect
+        try {
+            charParts = withContext(Dispatchers.Default) { splitByCharacter(text) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = "按字拆分失败：${e.message}"
+            charParts = emptyList()
+        }
+    }
+    val splitParts = if (byCharacter) charParts.orEmpty() else wordParts
+    val splitLoading = if (byCharacter) charParts == null else loading
     val selectedText = selectedIndices.joinToString("") { splitParts.getOrNull(it).orEmpty() }
     val allSelected = splitParts.isNotEmpty() && selectedIndices.size == splitParts.size
 
     fun addSelected(index: Int) {
         val pos = selectedIndices.binarySearch(index)
         if (pos < 0) selectedIndices.add(-(pos + 1), index)
+    }
+    fun toggleSelected(index: Int) {
+        if (!selectedIndices.remove(index)) addSelected(index)
     }
 
     // 换一种分法后原来的下标没有意义，选择清空。
@@ -131,6 +150,23 @@ fun SplitWordsView(
     DisposableEffect(Unit) { onDispose { finish() } }
 
     BoxWithConstraints(modifier.fillMaxWidth().keyboardPanelBackground(backgroundColor)) {
+        val density = LocalDensity.current
+        val panelWidthPx = with(density) { maxWidth.toPx() }
+        val chipFontPx = with(density) { SPLIT_CHIP_FONT_SIZE.toPx() }
+        val chipHPaddingPx = with(density) { SPLIT_CHIP_H_PADDING.toPx() }
+        val chipGapPx = with(density) { SPLIT_CHIP_GAP.toPx() }
+        val rowSafetyPx = with(density) { 1.dp.toPx() }
+        // 先按行折好（后台算），LazyColumn 只组合看得见的几行：以前整页 FlowRow 一次摆全部词块，
+        // 文字一大就要卡一帧甚至更久，正是「字越多越长、非常大卡顿」的来源。
+        var rowLayout by remember(splitParts, panelWidthPx, density) { mutableStateOf<List<IntArray>?>(null) }
+        LaunchedEffect(splitParts, panelWidthPx, density) {
+            if (splitParts.isEmpty()) { rowLayout = emptyList(); return@LaunchedEffect }
+            val maxRowPx = (panelWidthPx - with(density) { 12.dp.toPx() }).coerceAtLeast(1f)
+            rowLayout = withContext(Dispatchers.Default) {
+                wrapSplitRows(splitParts, maxRowPx, chipFontPx, chipHPaddingPx, chipGapPx, rowSafetyPx)
+            }
+        }
+        val rows = rowLayout ?: emptyList()
         Column(Modifier.fillMaxSize()) {
             // 导航区：返回 + 分开方式。上方那条键盘工具栏在这一页不画（用户 12-06）。
             Row(
@@ -172,24 +208,27 @@ fun SplitWordsView(
                 val rootPos = pos + containerRootPos
                 return chipBounds.entries.firstOrNull { (_, bounds) -> bounds.contains(rootPos) }?.key
             }
-            val scrollState = rememberScrollState()
+            val listState = rememberLazyListState()
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 // 按字分不用等词库，别拿「正在按词库拆词…」盖住已经分好的字。
-                if (loading && !byCharacter) Text("正在按词库拆词…", color = textColor, modifier = Modifier.padding(16.dp))
+                when {
+                    splitLoading && !byCharacter -> Text("正在按词库拆词…", color = textColor, modifier = Modifier.padding(16.dp))
+                    splitLoading && byCharacter -> Text("正在按字拆分…", color = textColor, modifier = Modifier.padding(16.dp))
+                    rowLayout == null && splitParts.isNotEmpty() -> Text("正在整理词块…", color = textColor, modifier = Modifier.padding(16.dp))
+                }
                 error?.takeIf { !byCharacter }?.let { Text(it, color = colors.error, modifier = Modifier.padding(16.dp)) }
-                Column(
+                LazyColumn(
+                    state = listState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .verticalScroll(scrollState)
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
                         .onGloballyPositioned { containerRootPos = it.positionInRoot() }
                         .pointerInput(splitParts) {
                             // 点一下切换一个词；横着拖从按下的词连选到手指下的词。竖着拖是滚动看内容。
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
                                 val firstChip = findChipAt(down.position)
-                                val isRemoveMode = firstChip != null && firstChip in selectedIndices
-                                // 滑动开始前的选择快照：滑出去再滑回来时复原到这份（12-23 他：要即滑即取消）。
+                                // 滑动开始前的选择快照：每次滑动都按「到过的区段」对这份快照做异或，
+                                // 所以滑到之前已经选中的词块也会立刻取消，反向滑回则复原（12-23 他）。
                                 var baseSelection: Set<Int>? = null
                                 var mode = SplitGesture.PENDING
                                 while (true) {
@@ -198,7 +237,7 @@ fun SplitWordsView(
                                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                     if (!change.pressed) {
                                         if (mode == SplitGesture.PENDING && firstChip != null && !change.isConsumed) {
-                                            if (isRemoveMode) selectedIndices.remove(firstChip) else addSelected(firstChip)
+                                            toggleSelected(firstChip)
                                         }
                                         break
                                     }
@@ -206,7 +245,8 @@ fun SplitWordsView(
                                         if (change.isConsumed) { mode = SplitGesture.SCROLL; continue }
                                         val moved = change.position - down.position
                                         if (moved.getDistance() <= viewConfiguration.touchSlop) continue
-                                        mode = splitGestureMode(firstChip != null, moved.x, moved.y, scrollState.maxValue > 0)
+                                        mode = splitGestureMode(firstChip != null, moved.x, moved.y,
+                                            listState.canScrollForward || listState.canScrollBackward)
                                     }
                                     if (mode != SplitGesture.SELECT) continue
                                     change.consume()
@@ -215,10 +255,8 @@ fun SplitWordsView(
                                     val to = maxOf(firstChip, chipIndex)
                                     val base = baseSelection ?: selectedIndices.toSet().also { baseSelection = it }
                                     val target = base.toMutableSet()
-                                    if (isRemoveMode) {
-                                        for (i in from..to) target.remove(i)
-                                    } else {
-                                        for (i in from..to) target.add(i)
+                                    for (i in from..to) {
+                                        if (!target.add(i)) target.remove(i)
                                     }
                                     if (target != selectedIndices.toSet()) {
                                         selectedIndices.clear()
@@ -227,30 +265,35 @@ fun SplitWordsView(
                                 }
                             }
                         },
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(SPLIT_CHIP_GAP),
                 ) {
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(SPLIT_CHIP_GAP),
-                        verticalArrangement = Arrangement.spacedBy(SPLIT_CHIP_GAP),
-                    ) {
-                        splitParts.forEachIndexed { index, part ->
-                            val isSelected = index in selectedIndices
-                            Box(
-                                modifier = Modifier
-                                    .onGloballyPositioned { chipBounds[index] = it.boundsInRoot() }
-                                    .testTag("split-word:$index")
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (isSelected) colors.primary else chipBgColor)
-                                    .padding(horizontal = SPLIT_CHIP_H_PADDING, vertical = SPLIT_CHIP_V_PADDING),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = splitPartLabel(part),
-                                    color = if (isSelected) colors.onPrimary else textColor,
-                                    fontSize = SPLIT_CHIP_FONT_SIZE,
-                                    lineHeight = SPLIT_CHIP_LINE_HEIGHT,
-                                    fontWeight = FontWeight.Medium,
-                                )
+                    items(rows, key = { row -> row.firstOrNull() ?: -1 }) { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(SPLIT_CHIP_GAP),
+                        ) {
+                            row.forEach { index ->
+                                val part = splitParts.getOrNull(index) ?: return@forEach
+                                val isSelected = index in selectedIndices
+                                Box(
+                                    modifier = Modifier
+                                        .onGloballyPositioned { chipBounds[index] = it.boundsInRoot() }
+                                        .testTag("split-word:$index")
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (isSelected) colors.primary else chipBgColor)
+                                        .padding(horizontal = SPLIT_CHIP_H_PADDING, vertical = SPLIT_CHIP_V_PADDING),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = splitPartLabel(part),
+                                        color = if (isSelected) colors.onPrimary else textColor,
+                                        fontSize = SPLIT_CHIP_FONT_SIZE,
+                                        lineHeight = SPLIT_CHIP_LINE_HEIGHT,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                    DisposableEffect(index) { onDispose { chipBounds.remove(index) } }
+                                }
                             }
                         }
                     }
@@ -329,6 +372,39 @@ private val SPLIT_CHIP_H_PADDING = 10.dp
 // 上下只比文字高一点点（用户 12-07「略微凸出文字即可」）：8dp 的块太高，字显得飘在中间。
 private val SPLIT_CHIP_V_PADDING = 3.dp
 private val SPLIT_CHIP_GAP = 4.dp
+
+/** 按可用宽度把词块折成行：在后台线程用系统字体量文字宽，LazyColumn 只需要画可见的几行。 */
+private fun wrapSplitRows(
+    parts: List<String>,
+    maxWidthPx: Float,
+    fontPx: Float,
+    hPaddingPx: Float,
+    gapPx: Float,
+    safetyPx: Float,
+): List<IntArray> {
+    if (parts.isEmpty()) return emptyList()
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = fontPx
+        typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, 500, false)
+    }
+    val rows = ArrayList<IntArray>()
+    var line = ArrayList<Int>()
+    var lineWidth = 0f
+    for (index in parts.indices) {
+        val width = paint.measureText(splitPartLabel(parts[index])) + hPaddingPx * 2f + safetyPx
+        val next = if (line.isEmpty()) width else lineWidth + gapPx + width
+        if (line.isNotEmpty() && next > maxWidthPx) {
+            rows.add(line.toIntArray())
+            line = ArrayList()
+            lineWidth = width
+        } else {
+            lineWidth = next
+        }
+        line.add(index)
+    }
+    if (line.isNotEmpty()) rows.add(line.toIntArray())
+    return rows
+}
 
 internal enum class SplitGesture { PENDING, SELECT, SCROLL }
 
