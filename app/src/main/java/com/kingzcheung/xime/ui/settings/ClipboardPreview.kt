@@ -15,11 +15,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ViewAgenda
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kingzcheung.xime.clipboard.ClipboardCardLineHeightSp
 import com.kingzcheung.xime.clipboard.clipboardAutoCardLines
+import com.kingzcheung.xime.ui.menubar.ClipboardCardLayout
 
 /** 设置页顶上的剪贴板样子里放什么图：不放、只放截图、截图和相册照片。 */
 internal enum class ClipboardRecentImages { OFF, SCREENSHOTS, WITH_PHOTOS }
@@ -48,32 +49,34 @@ internal enum class ClipboardRecentImages { OFF, SCREENSHOTS, WITH_PHOTOS }
 /**
  * 设置 › 剪贴板顶上的实时样子（用户 12-07：「1 行 2 行 4 行 8 行」这种数字档位不像产品，要所见即所得）。
  * 照键盘里剪贴板面板的样子画一个缩小的面板：顶栏、一条固定内容、几张文字卡、一张最近截图。
- * 下面改「排列」「文字大小」「最近图片」时这里马上跟着变，行数按面板里同一条规则（[clipboardAutoCardLines]）算，
- * 所以这里看到几行，键盘里就是几行。只是画出来看，不能点。
+ * 下面改「布局」「文字大小」「最近图片」时这里马上跟着变，行数按面板里同一条规则（[clipboardAutoCardLines]）算，
+ * 所以这里看到几行，键盘里就是几行。常规 / 紧凑按所选布局画出对应样子（12-23：不再有平铺多列）。只是画出来看，不能点。
  */
 @Composable
 internal fun ClipboardLivePreview(
     textPercent: Int,
-    list: Boolean,
+    layout: ClipboardCardLayout,
     recentImages: ClipboardRecentImages,
     listPreviewLines: Int = 1,
     modifier: Modifier = Modifier,
 ) {
+    val compact = layout == ClipboardCardLayout.Compact
     val colors = MaterialTheme.colorScheme
     val dark = colors.surface.luminance() < .5f
     val panel = lerp(colors.surface, colors.onSurface, if (dark) .04f else .03f)
     val card = lerp(colors.surface, colors.onSurface, if (dark) .10f else .06f)
     val fontScale = LocalDensity.current.fontScale
     // 预览的记录区按常见手机键盘算（约 220dp），和面板用同一条行数规则。
-    val lines = clipboardAutoCardLines(PreviewRecordsHeightDp, textPercent, fontScale, list, listPreviewLines)
+    val lines = clipboardAutoCardLines(PreviewRecordsHeightDp, textPercent, fontScale, listPreviewLines)
     val textSize = (16f * textPercent / 100f).sp
     val lineHeight = (ClipboardCardLineHeightSp * textPercent / 100f).sp
     val outline = colors.onSurface.copy(alpha = .08f)
     @Composable
     fun TextCard(text: String, modifier: Modifier = Modifier, pinned: Boolean = false, maxLines: Int = lines) {
-        Row(modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(card)
-            .border(.5.dp, outline, RoundedCornerShape(10.dp))
-            .padding(horizontal = 8.dp, vertical = if (maxLines == 1) 9.dp else 8.dp),
+        Row(modifier.fillMaxWidth()
+            .then(if (compact) Modifier else Modifier.clip(RoundedCornerShape(10.dp)).background(card)
+                .border(.5.dp, outline, RoundedCornerShape(10.dp)))
+            .padding(horizontal = 8.dp, vertical = if (compact) 6.dp else if (maxLines == 1) 9.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             if (pinned) {
                 Icon(Icons.Default.Lock, null, Modifier.size(14.dp), tint = colors.onSurfaceVariant)
@@ -117,36 +120,30 @@ internal fun ClipboardLivePreview(
                     fontWeight = if (on) FontWeight.Medium else FontWeight.Normal)
             }
             Spacer(Modifier.weight(1f))
-            listOf(if (list) Icons.Default.GridView else Icons.Default.ViewAgenda, Icons.Default.Search,
+            listOf(Icons.Default.ViewAgenda, Icons.Default.Search,
                 Icons.Default.Add, Icons.Default.MoreHoriz).forEach {
                 Icon(it, null, Modifier.padding(horizontal = 3.dp).size(14.dp), tint = colors.onSurfaceVariant)
             }
         }
-        TextCard("收货地址：上海市徐汇区漕溪北路 88 号", pinned = true, maxLines = 1)
         val long = "明天下午三点在三楼会议室开会，记得带上周的数据和打印好的方案，会后一起去吃饭，地点我再发你。"
         val link = "https://cyletix.github.io/CyIME/"
         val showPhoto = recentImages == ClipboardRecentImages.WITH_PHOTOS
-        if (list) {
-            TextCard(long)
-            TextCard(link)
-            if (recentImages != ClipboardRecentImages.OFF) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                PictureCard("截图", 64.dp, Modifier.width(64.dp))
-                if (showPhoto) PictureCard("照片", 64.dp, Modifier.width(64.dp), photo = true)
-            }
-            TextCard("验证码 482916，5 分钟内有效")
-        } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextCard(long)
-                    TextCard("验证码 482916，5 分钟内有效")
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextCard(link)
-                    if (recentImages != ClipboardRecentImages.OFF) PictureCard("截图", 120.dp)
-                    if (showPhoto) PictureCard("照片", 72.dp, photo = true)
-                }
-            }
+        @Composable
+        fun Divider() {
+            if (compact) HorizontalDivider(thickness = .5.dp, color = colors.onSurface.copy(alpha = .12f))
         }
+        TextCard("收货地址：上海市徐汇区漕溪北路 88 号", pinned = true, maxLines = 1)
+        Divider()
+        TextCard(long)
+        Divider()
+        TextCard(link)
+        Divider()
+        if (recentImages != ClipboardRecentImages.OFF) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            PictureCard("截图", 64.dp, Modifier.width(64.dp))
+            if (showPhoto) PictureCard("照片", 64.dp, Modifier.width(64.dp), photo = true)
+        }
+        Divider()
+        TextCard("验证码 482916，5 分钟内有效")
     }
 }
 

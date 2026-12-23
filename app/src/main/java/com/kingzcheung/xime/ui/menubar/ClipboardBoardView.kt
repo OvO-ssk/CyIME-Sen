@@ -3,9 +3,7 @@ package com.kingzcheung.xime.ui.menubar
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
-import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -89,17 +87,6 @@ private data class ClipboardMenuAnchor(val bounds: Rect = Rect.Zero, val occupie
 internal fun clipboardCardCorner(oneLine: Boolean): Dp = if (oneLine) 10.dp else 12.dp
 /** 右滑收藏露出的底色：星星黄，配深棕字，深浅主题下都清楚。 */
 private val ClipboardFavoriteYellow = Color(0xFFFFC107)
-// 松手后自动到底/归位的弹簧（12-20 他）：不再用固定时长 + 前重后轻的缓动——
-// 那样左滑过阈值松手，前一两帧冲掉大半、后面拖着慢慢挪；右滑归位时手指还带着速度，
-// 动画却从 0 速重新起步，前几帧像被按停。改成临界阻尼弹簧并从松手速度接着走：
-// 起步速度与剩余距离一起决定时长，单调减速到端点；阻尼比 1 不冲过头（露出三键处不会多露一截）。
-private const val CLIPBOARD_SWIPE_STIFFNESS = 480f
-private val ClipboardSwipeSettleSpec = spring<Float>(
-    dampingRatio = 1f,
-    stiffness = CLIPBOARD_SWIPE_STIFFNESS,
-    visibilityThreshold = 0.5f,
-)
-
 // 左滑露出的三个快捷键底色：用户 12-06 指定色值（原色偏淡，蓝/橙/红都提了饱和度）。
 // 三个都带 FF 不透明前缀，压在文字条后面才不透出毛玻璃色。rgb/cmyk/hsv 对照见注释，改色只改这里。
 private val ClipboardSwipePinColor = Color(0xFF4080FE)    // rgb(64,128,254)  cmyk(74,49,0,0)   hsv(219.8,74.8,99.6)
@@ -156,10 +143,9 @@ internal fun ConnectedClipboardBoard(
     var pendingTextPins by remember { mutableStateOf(emptyMap<Long, Boolean>()) }
     var pendingPinJobs by remember { mutableStateOf(emptyMap<Long, Job>()) }
     val scope = rememberCoroutineScope()
-    // 行数、图片高度、图片张数 12-07 起不再是设置，按面板大小自己算（见 clipboardAutoCardLines / clipboardAutoImageCount）。
+    // 行数、图片高度、图片张数 12-07 起不再是设置，按面板大小自己算（见 clipboardAutoCardLines / CLIPBOARD_RECENT_IMAGE_LIMIT）。
     var cardTextPercent by remember(prefs) { mutableIntStateOf(clipboardCardTextPercent(prefs.getInt(CLIPBOARD_CARD_TEXT_SIZE_KEY, 100))) }
-    // 平铺 / 列表，顶栏按钮切换，记住上次选的（用户 11-14）。选过旧「1 行」的人第一次打开换成列表。
-    var listLayout by remember(prefs) { mutableStateOf(migrateClipboardDisplayPrefs(prefs)) }
+    // 12-23 按确认：只留「常规 / 紧凑」两种卡片布局，原版「平铺多列」不再保留（CLIPBOARD_LIST_LAYOUT_KEY 作废）。
     var listPreviewLines by remember(prefs) {
         mutableIntStateOf(clipboardListPreviewLines(prefs.getInt(CLIPBOARD_LIST_PREVIEW_LINES_KEY, 1)))
     }
@@ -167,7 +153,6 @@ internal fun ConnectedClipboardBoard(
     var showSnippets by remember(prefs) { mutableStateOf(clipboardShowsSnippets(prefs)) }
     fun syncDisplayPrefs() {
         cardTextPercent = clipboardCardTextPercent(prefs.getInt(CLIPBOARD_CARD_TEXT_SIZE_KEY, 100))
-        listLayout = prefs.getBoolean(CLIPBOARD_LIST_LAYOUT_KEY, false)
         listPreviewLines = clipboardListPreviewLines(prefs.getInt(CLIPBOARD_LIST_PREVIEW_LINES_KEY, 1))
         closeAfterPaste = clipboardClosesAfterPaste(prefs)
         showSnippets = clipboardShowsSnippets(prefs)
@@ -176,7 +161,6 @@ internal fun ConnectedClipboardBoard(
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             when (key) {
                 CLIPBOARD_CARD_TEXT_SIZE_KEY -> cardTextPercent = clipboardCardTextPercent(prefs.getInt(CLIPBOARD_CARD_TEXT_SIZE_KEY, 100))
-                CLIPBOARD_LIST_LAYOUT_KEY -> listLayout = prefs.getBoolean(CLIPBOARD_LIST_LAYOUT_KEY, false)
                 CLIPBOARD_LIST_PREVIEW_LINES_KEY -> listPreviewLines = clipboardListPreviewLines(prefs.getInt(CLIPBOARD_LIST_PREVIEW_LINES_KEY, 1))
                 CLIPBOARD_CLOSE_AFTER_PASTE_KEY -> closeAfterPaste = clipboardClosesAfterPaste(prefs)
                 CLIPBOARD_SNIPPETS_KEY -> showSnippets = clipboardShowsSnippets(prefs)
@@ -326,7 +310,6 @@ internal fun ConnectedClipboardBoard(
         recentImageCount = CLIPBOARD_AUTO,
         compactLayout = compactLayout,
         onSelectPart = onSelectPart?.takeIf { showSnippets },
-        listLayout = true,
         listPreviewLines = listPreviewLines,
         searchQuery = (liveQuery?.display ?: boardQuery).takeIf { it.isNotBlank() },
         onClearSearch = { manager.boardQuery.value = "" }, searchChip = liveQuery == null,
@@ -517,8 +500,6 @@ internal fun ClipboardBoardView(
     imageHeight: ClipboardImageHeight = ClipboardImageHeight.STANDARD,
     /** 「全部」shows only this many of the newest unfixed pictures; 0 shows them all, [CLIPBOARD_AUTO] two rows' worth. */
     recentImageCount: Int = 0,
-    /** 文字固定为一条一横排；图片仍可按来源拼成最近图片横排。 */
-    listLayout: Boolean = true,
     /** 紧凑布局：文字一条一行、只靠横线分隔，不画卡片边框（用户 12-06）。 */
     compactLayout: Boolean = false,
     /** 列表模式下每条预览几行（上游 1.16.11）：只参与 [clipboardAutoCardLines] 的行数计算。 */
@@ -669,7 +650,7 @@ internal fun ClipboardBoardView(
     // 自动张数要知道面板多宽：先按屏幕宽估，量到真宽度后（悬浮、分屏更窄）再改一次。
     val screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.toFloat()
     var boardWidthDp by remember { mutableStateOf(screenWidthDp) }
-    val imageCount = if (recentImageCount == CLIPBOARD_AUTO) clipboardAutoImageCount(boardWidthDp, listLayout) else recentImageCount
+    val imageCount = if (recentImageCount == CLIPBOARD_AUTO) CLIPBOARD_RECENT_IMAGE_LIMIT else recentImageCount
     val cards = remember(all, tab, groups, pins, imageCount) {
         all.filter { clipboardMatches(it, tab, groups) }.let { shown ->
             // A group's tab shows its records in the order they were dragged to (user 11-14).
@@ -698,7 +679,7 @@ internal fun ClipboardBoardView(
     var focusedKey by remember(keyboard?.active, tab.key) { mutableStateOf<String?>(null) }
     // Switching categories or photo feeds must discard outgoing lazy item animations.
     // Keep the grid alive for ordinary history updates and in-category pin folding.
-    val gridState = key(tab.key, searchQuery, listLayout, photoAccess, galleryPhotosEnabled) {
+    val gridState = key(tab.key, searchQuery, photoAccess, galleryPhotosEnabled) {
         rememberLazyStaggeredGridState()
     }
     // Near the end of what is loaded, read the next page of older history (again after each page
@@ -800,19 +781,19 @@ internal fun ClipboardBoardView(
             // The source rectangles are opening-time snapshots. Resizing must not reuse stale anchors.
             menu = false; itemMenu = null; groupMenu = null; deleting = null
         }
-        val list = remember(cards, listLayout) { clipboardListLayout(listLayout, cards) }
-        val columns = if (list) 1 else clipboardColumnCount(maxWidth.value)
+        // 文字恒定一条一横排（不再有平铺多列）。
+        val columns = 1
         val measuredWidth = maxWidth.value
         SideEffect { if (boardWidthDp != measuredWidth) boardWidthDp = measuredWidth }
         val compactControls = maxWidth.value / LocalDensity.current.fontScale < 360f
-        val content = remember(cards, pins, columns, pinsExpanded) {
-            clipboardBoardContent(cards, pins, columns, pinsExpanded)
+        val content = remember(cards, pins, pinsExpanded) {
+            clipboardBoardContent(cards, pins, pinsExpanded)
         }
         val pinsActuallyExpanded = pinsExpanded && content.pinsCollapsible
-        // 列表: recent pictures share one sideways row (user 11-14).
-        val strip = remember(content, list) { if (list) clipboardImageStrip(content.recent) else null }
-        val visibleCards = remember(content, strip) { if (strip == null) content.visible else content.pinned + strip.ordered }
-        fun inStrip(key: String?) = strip?.images?.any { it.key == key } == true
+        // 最近的图片拼成一条横向可滑的小方块行。
+        val strip = remember(content) { clipboardImageStrip(content.recent) }
+        val visibleCards = remember(content, strip) { content.pinned + strip.ordered }
+        fun inStrip(key: String?) = strip.images.any { it.key == key }
         /** The grid cell showing [key]: its own, or the picture row for a picture in it. */
         fun visibleCell(key: String) = gridState.layoutInfo.visibleItemsInfo.firstOrNull {
             it.key == key || (inStrip(key) && it.key == CLIPBOARD_IMAGE_STRIP_KEY)
@@ -831,12 +812,9 @@ internal fun ClipboardBoardView(
                 addAll(content.pinned.map { it.key })
                 if (content.pinned.isNotEmpty() && content.recent.isNotEmpty()) add("pins-end")
                 if (selecting && content.recent.isNotEmpty()) add("select-recent")
-                if (strip == null) addAll(content.recent.map { it.key })
-                else {
-                    addAll(strip.before.map { it.key })
-                    if (strip.images.isNotEmpty()) add(CLIPBOARD_IMAGE_STRIP_KEY)
-                    addAll(strip.after.map { it.key })
-                }
+                addAll(strip.before.map { it.key })
+                if (strip.images.isNotEmpty()) add(CLIPBOARD_IMAGE_STRIP_KEY)
+                addAll(strip.after.map { it.key })
             }
         }
         // 卡片实际可见才算看过：停留在旧记录又收起时，下次仍能跳到新复制。
@@ -1069,7 +1047,7 @@ internal fun ClipboardBoardView(
                 // The list layout's picture row: every picture the same small square, the row scrolls sideways.
                 val stripHeight = pinnedHeight.coerceAtLeast(ClipboardImageMinHeight.dp)
                 val lines = if (cardMaxLines == CLIPBOARD_AUTO)
-                    clipboardAutoCardLines(stableRecordsHeight, cardTextPercent, density.fontScale, list, listPreviewLines) else cardMaxLines
+                    clipboardAutoCardLines(stableRecordsHeight, cardTextPercent, density.fontScale, listPreviewLines) else cardMaxLines
                 @Composable
                 fun RecordCard(card: ClipboardCard, fixedRecords: Boolean, previewHeight: Dp?, modifier: Modifier,
                                divider: Boolean = false, firstRow: Boolean = false) {
@@ -1079,6 +1057,7 @@ internal fun ClipboardBoardView(
                     val isText = card is ClipboardCard.Text
                     // 紧凑布局只作用于文字记录：一条一行、不画卡片框；图片仍然是一张图。
                     val compact = compactLayout && isText
+                    val compactMetrics = CompactRowMetrics.Default
                     val pinned = card.key in pins
                     val favorite = favoriteGroupId != null && groups.members[card.key] == favoriteGroupId
                     val itemExpanded = isText && expandedKey == card.key && !selecting
@@ -1098,13 +1077,8 @@ internal fun ClipboardBoardView(
                     // 旧写法「拖动读一份、松手换另一套 animateFloatAsState」会在松手瞬间跳回 0 再滑过去，
                     // 看起来就是抽搐；而且每帧在 composition 里读位移会让 pointerInput 跟着重建，
                     // 手势被自己打断（用户 12-06）。这里位移只在绘制阶段读，拖动不触发重组。
-                    var swipeX by remember(card.key) { mutableFloatStateOf(0f) }
-                    val settleJob = remember(card.key) { arrayOfNulls<Job>(1) }
-                    // 正在收敛的目标：同一个目标已经在跑就不再重启。
-                    // 右滑归位时 collapse() 带着手指速度起了弹簧，紧接着 revealedKey 变化让下面的
-                    // LaunchedEffect 又喊一次 settleTo(0f)；不拦住的话会把带初速度的动画掐掉重开，
-                    // 速度又被清零（12-20 他：顿感主要不是这里，但这里不拦，新换的初速度弹簧也会被废掉）。
-                    val settleTarget = remember(card.key) { arrayOfNulls<Float>(1) }
+                    // 位移与归位弹簧收在 ClipboardCardSwipeState 里（此前是三个 remember 数组和局部函数）。
+                    val swipeState = rememberClipboardCardSwipeState(card.key)
                     // 左滑露出的三个键：绘制和命中都走同一份动作，点条带和点按钮是同一件事。
                     val textCard = card as? ClipboardCard.Text
                     val pinAction = { onPinsChange(if (pinned) pins - card.key else pins + card.key) }
@@ -1118,23 +1092,8 @@ internal fun ClipboardBoardView(
                     val favoriteNow by rememberUpdatedState(favorite)
                     val toggleFavorite by rememberUpdatedState(onToggleFavorite)
                     // 自动归位 / 拉出到底共用同一个临界阻尼弹簧（12-20 他：不再固定时长 tween）。
-                    // releaseVelocity 是松手瞬间手指的横向速度（px/s）：朝目标方向的接上，掉头的不接
-                    // （不然松手前在往反方向甩，卡片会先顺着手指多走一截再回头）。
-                    // 朝目标速度上限取 omega*|剩余距离|：临界阻尼下超过它就会冲过端点再弹回来。
                     fun settleTo(target: Float, releaseVelocity: Float = 0f) {
-                        if (settleJob[0]?.isActive == true && settleTarget[0] == target) return
-                        settleTarget[0] = target
-                        settleJob[0]?.cancel()
-                        val from = swipeX
-                        val delta = target - from
-                        if (delta == 0f) { settleJob[0] = null; return }
-                        val direction = kotlin.math.sign(delta)
-                        val maxStartSpeed = kotlin.math.sqrt(CLIPBOARD_SWIPE_STIFFNESS) * kotlin.math.abs(delta)
-                        val startVelocity = direction * (releaseVelocity * direction).coerceIn(0f, maxStartSpeed)
-                        settleJob[0] = scope.launch {
-                            animate(from, target, initialVelocity = startVelocity,
-                                animationSpec = ClipboardSwipeSettleSpec) { value, _ -> swipeX = value }
-                        }
+                        swipeState.settleTo(target, scope, releaseVelocity)
                     }
                     fun collapse(releaseVelocity: Float = 0f) {
                         revealedKey = null
@@ -1153,13 +1112,13 @@ internal fun ClipboardBoardView(
                     // 另一条开始滑时就把这条的 revealedKey 清掉，让它在手指滑新条的时候就平滑收回去，
                     // 不再等新条松手后两条回弹动画一起跑（之前 120Hz 下这时会闪出三键）。
                     LaunchedEffect(swipeRevealed, swipeEnabled) {
-                        if ((!swipeRevealed || !swipeEnabled) && swipeX != 0f) settleTo(0f)
+                        if ((!swipeRevealed || !swipeEnabled) && swipeState.swipeX != 0f) settleTo(0f)
                     }
                     androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides cardDensity) {
                     BoxWithConstraints(modifier) {
                         // 紧凑布局没有卡片框，圆角只留给左右滑时露出的黄底和三个键（比卡片小一点，
                         // 因为它只映着一条文字的高度）。
-                        val cornerDp = if (compact) 8.dp else clipboardCardCorner(previewHeight == ClipboardPinnedRowHeight)
+                        val cornerDp = if (compact) compactMetrics.bandCorner else clipboardCardCorner(previewHeight == ClipboardPinnedRowHeight)
                         val shape = RoundedCornerShape(cornerDp)
                         val cornerPx = with(density) { cornerDp.toPx() }
                         // 紧凑布局一条一行、上下都没有卡片框，露出层就画成一块方角色带（圆角只留在卡片
@@ -1167,10 +1126,10 @@ internal fun ClipboardBoardView(
                         val bandCornerPx = if (compact) 0f else cornerPx
                         // 紧凑布局每条卡片下面还有一条分隔线，也在这一格的范围内：露出层要把它让出来，
                         // 否则底色会盖住分隔线（用户 12-10）。
-                        val dividerPx = with(density) { if (compact && divider) .5.dp.toPx() else 0f }
-                        // 相邻两条之间还留着 6dp 行距（见 records 里的 verticalItemSpacing）：色带要往上
+                        val dividerPx = with(density) { if (compact && divider) compactMetrics.dividerThickness.toPx() else 0f }
+                        // 相邻两条之间还留着行距（见 records 里的 verticalItemSpacing）：色带要往上
                         // 补出这段行距，恰好贴上一条的分割线；每栏第一条上面没有线，不补（用户 12-10）。
-                        val rowGapPx = with(density) { 6.dp.toPx() }
+                        val rowGapPx = with(density) { compactMetrics.rowSpacing.toPx() }
                         val topOutsetPx = if (compact && !firstRow) rowGapPx else 0f
                         // 左滑三键、右滑收藏的底和三键文字都画进卡片自己那一个 drawWithContent（卡片平移也在那）：
                         // 以前分成两个兄弟节点各自读 swipeX，前一条回位动画和另一条拖动叠加时，120Hz 下
@@ -1195,7 +1154,7 @@ internal fun ClipboardBoardView(
                         // 也不用 offset（那会每帧重新布局）。
                         Box(Modifier.fillMaxWidth()
                             .drawWithContent {
-                                val x = swipeX
+                                val x = swipeState.swipeX
                                 // 露出的底色/三键只在真正滑开时画：归位动画最后两帧 |x| 不到半个像素，
                                 // 圆角矩形布尔差集在这种几乎重合的路径上容易退化，这一层直接收掉（卡片照常平移）。
                                 if (isText && !selecting && kotlin.math.abs(x) >= 0.5f) {
@@ -1257,10 +1216,8 @@ internal fun ClipboardBoardView(
                                 revealThresholdPx = revealThresholdPx,
                                 startOffset = { if (revealedKey == card.key) -revealWidthPx else 0f },
                                 onOffsetChange = {
-                                    // 拖动接管时先掐掉还没跑完的回弹动画，保证同一时刻只有一个写者
-                                    // （否则动画和手指各写一份，卡片会在两个位置之间来回跳）。
-                                    settleJob[0]?.cancel(); settleJob[0] = null; settleTarget[0] = null
-                                    swipeX = it
+                                    // 拖动接管时先掐掉还没跑完的回弹动画，保证同一时刻只有一个写者。
+                                    swipeState.dragTo(it)
                                 },
                                 onDraggingChange = {
                                     swipingKey = if (it) card.key else null
@@ -1361,7 +1318,7 @@ internal fun ClipboardBoardView(
                                 }
                                 // 紧凑布局的分隔线：跟卡片一起平移（按钮露出来时不会横穿那几个方块）。
                                 if (compact && divider) {
-                                    HorizontalDivider(Modifier.fillMaxWidth(), thickness = .5.dp,
+                                    HorizontalDivider(Modifier.fillMaxWidth(), thickness = compactMetrics.dividerThickness,
                                         color = colors.onSurface.copy(alpha = .12f))
                                 }
                             }
@@ -1387,7 +1344,7 @@ internal fun ClipboardBoardView(
                 }
                 // A different category or photo feed must own a different lazy composition.
                 // Merely clearing records does not immediately clear fade-out item layers.
-                else key(tab.key, searchQuery, listLayout, photoAccess, galleryPhotosEnabled) {
+                else key(tab.key, searchQuery, photoAccess, galleryPhotosEnabled) {
                     LazyVerticalStaggeredGrid(StaggeredGridCells.Fixed(columns),
                     Modifier.fillMaxSize().testTag("clipboard-records").nestedScroll(quickBarScroll),
                     state = gridState,
@@ -1474,24 +1431,21 @@ internal fun ClipboardBoardView(
                         }
                     }
                     if (selecting && content.recent.isNotEmpty()) sectionSelectAll(fixed = false)
-                    if (strip == null) records(content.recent, fixedRecords = false)
-                    else {
-                        records(strip.before, fixedRecords = false)
-                        if (strip.images.isNotEmpty()) item(key = CLIPBOARD_IMAGE_STRIP_KEY, span = StaggeredGridItemSpan.FullLine) {
-                            androidx.compose.foundation.lazy.LazyRow(Modifier.fillMaxWidth().height(stripHeight)
-                                .animateItem(fadeInSpec = keyboardPanelMotion(true),
-                                    placementSpec = keyboardPanelMotion(pinsActuallyExpanded),
-                                    fadeOutSpec = keyboardPanelMotion(false))
-                                .testTag("clipboard-image-strip"),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                items(strip.images.size, key = { strip.images[it].key }) { index ->
-                                    RecordCard(strip.images[index], fixedRecords = false, previewHeight = stripHeight,
-                                        modifier = Modifier.width(stripHeight))
-                                }
+                    records(strip.before, fixedRecords = false)
+                    if (strip.images.isNotEmpty()) item(key = CLIPBOARD_IMAGE_STRIP_KEY, span = StaggeredGridItemSpan.FullLine) {
+                        androidx.compose.foundation.lazy.LazyRow(Modifier.fillMaxWidth().height(stripHeight)
+                            .animateItem(fadeInSpec = keyboardPanelMotion(true),
+                                placementSpec = keyboardPanelMotion(pinsActuallyExpanded),
+                                fadeOutSpec = keyboardPanelMotion(false))
+                            .testTag("clipboard-image-strip"),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(strip.images.size, key = { strip.images[it].key }) { index ->
+                                RecordCard(strip.images[index], fixedRecords = false, previewHeight = stripHeight,
+                                    modifier = Modifier.width(stripHeight))
                             }
                         }
-                        records(strip.after, fixedRecords = false)
                     }
+                    records(strip.after, fixedRecords = false)
                     }
                 }
             }
@@ -1950,7 +1904,7 @@ private fun ClipboardRecordCard(
                         Modifier.fillMaxWidth()
                             .heightIn(min = when {
                                 // 固定内容那一栏本身已经固定成一行高（40dp），这里不再压自己的最小高度。
-                                compact -> if (previewHeight == null) CompactClipboardRowHeight else 0.dp
+                                compact -> if (previewHeight == null) CompactRowMetrics.Default.rowHeight else 0.dp
                                 previewHeight == null && snippets.isEmpty() -> ClipboardPinnedRowHeight
                                 else -> 0.dp
                             })
@@ -1963,9 +1917,9 @@ private fun ClipboardRecordCard(
                                     pinned -> 26.dp
                                     else -> 8.dp
                                 },
-                                // 紧凑一条一行：上下只留一点（12-19 他：再紧凑些，上下 10dp 收到 6dp），行高见 CompactClipboardRowHeight。
-                                top = if (compact && previewHeight == null) 6.dp else if (oneLine) 0.dp else 8.dp,
-                                bottom = if (compact && previewHeight == null) 6.dp else if (oneLine) 0.dp
+                                // 紧凑一条一行：上下只留一点（12-19 他：再紧凑些，上下 10dp 收到 6dp），行高见 CompactRowMetrics。
+                                top = if (compact && previewHeight == null) CompactRowMetrics.Default.verticalPadding else if (oneLine) 0.dp else 8.dp,
+                                bottom = if (compact && previewHeight == null) CompactRowMetrics.Default.verticalPadding else if (oneLine) 0.dp
                                     else if (snippets.isNotEmpty()) 4.dp else 8.dp),
                         color = if (highlighted) colors.onSecondaryContainer else colors.onSurface,
                         fontSize = if (compact) 15.sp else 16.sp, lineHeight = if (compact) 21.sp else 23.sp,
@@ -2073,8 +2027,8 @@ private fun ClipboardQuickActionsBar(actions: List<ClipboardQuickAction>, modifi
 
 /**
  * 记录下面的小块（他 12-13，参照微信输入法）：点一块只上屏那一段，小块自己吃掉点击，不会同时上屏整条记录。
- * 不做成左右滑的一排：记录区左右滑是换分类（clipboardCategorySwipe 在 Initial 阶段先拿手势），会抢掉横滑；
- * 所以折行排，最多两行，放不下的不显示（最多 [com.kingzcheung.xime.clipboard.ClipboardSnippets.MAX_SNIPPETS] 块）。
+ * 记录区左右滑是单条记录自己的手势（收藏 / 左滑三键），所以小块折行排，最多两行，
+ * 放不下的不显示（最多 [com.kingzcheung.xime.clipboard.ClipboardSnippets.MAX_SNIPPETS] 块）。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -2231,7 +2185,16 @@ private fun PinsFoldPill(label: String, expanded: Boolean, content: Color, modif
 internal val ClipboardPinnedRowHeight = 40.dp
 
 /** 紧凑布局一条文字的高度（用户 12-06）：一行字 + 上下各 6dp；12-19 他：再紧凑一些，42dp 收到 34dp。 */
-internal val CompactClipboardRowHeight = 34.dp
+/** 紧凑布局的行几何（12-23 C-3）：行高、上下留白、行距、分隔线、圆角收在一处。 */
+internal data class CompactRowMetrics(
+    val rowHeight: Dp = 34.dp,
+    val verticalPadding: Dp = 6.dp,
+    val rowSpacing: Dp = 6.dp,
+    val dividerThickness: Dp = .5.dp,
+    val bandCorner: Dp = 8.dp,
+) {
+    companion object { val Default = CompactRowMetrics() }
+}
 /**
  * Cards sit just above the panel in the theme's own colors (dark panel → slightly lighter dark
  * card, light panel → slightly darker light card), instead of a fixed mid gray.

@@ -36,6 +36,5 @@ internal fun clipboardStripOnly(state: CandidateState): CandidateState =
         candidateComments = state.candidateComments,
         isShowingRecentClipboard = true,
         clipboardImage = state.clipboardImage,
-        clipboardExtractedCount = state.clipboardExtractedCount,
         smsVerificationCode = state.smsVerificationCode,
     )
