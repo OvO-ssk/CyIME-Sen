@@ -14,7 +14,6 @@ import com.kingzcheung.xime.plugin.core.model.PluginCategory
 import com.kingzcheung.xime.plugin.core.model.PluginContext
 import com.kingzcheung.xime.plugin.core.model.PluginInfo
 import com.kingzcheung.xime.plugin.core.runtime.PluginManager
-import com.kingzcheung.xime.plugin.core.runtime.installer.InstallerManager
 import com.kingzcheung.xime.plugin.core.runtime.installer.XmlManager
 import com.kingzcheung.xime.plugin.core.runtime.loader.LoadedPluginInfo
 import kotlinx.coroutines.Dispatchers
@@ -25,7 +24,6 @@ import java.util.concurrent.ConcurrentHashMap
 class PluginLifecycleManager(
     private val application: Application,
     private val xmlManager: XmlManager,
-    private val installerManager: InstallerManager,
     private val loadedPlugins: ConcurrentHashMap<String, LoadedPluginInfo>,
     private val pluginInstances: ConcurrentHashMap<String, IPluginEntryClass>
 ) {

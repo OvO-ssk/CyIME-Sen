@@ -94,44 +94,6 @@ internal fun classifyCandidateStroke(points: List<Offset>, density: Float = 1f):
     return if (dx < 0f) 'p' else 'n'
 }
 
-internal fun Modifier.candidateStrokeGesture(
-    enabled: Boolean,
-    onStroke: (Char) -> Unit,
-    onDrawing: (Boolean) -> Unit = {},
-    onInk: (Offset?) -> Unit = {},
-): Modifier = if (!enabled) this else composed {
-    val current = rememberUpdatedState(onStroke)
-    val drawing = rememberUpdatedState(onDrawing)
-    val ink = rememberUpdatedState(onInk)
-    var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    Modifier.onGloballyPositioned { coordinates = it }.pointerInput(Unit) {
-        val points = ArrayList<Offset>()
-        fun append(point: Offset) {
-            points.add(point)
-            coordinates?.takeIf { it.isAttached }?.localToRoot(point)?.let { ink.value(it) }
-        }
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false)
-            val start = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
-                ?: return@awaitEachGesture
-            drawing.value(true)
-            points.clear(); ink.value(null)
-            append(down.position)
-            append(start.position)
-            try {
-                val finished = drag(start.id) { change ->
-                    change.historical.forEach { append(it.position) }
-                    append(change.position)
-                    change.consume()
-                }
-                if (finished) classifyCandidateStroke(points, density)?.let { current.value(it) }
-            } finally {
-                drawing.value(false); points.clear(); ink.value(null)
-            }
-        }
-    }
-}
-
 internal fun candidateStrokeLabel(code: String): String = code.map {
     when (it) { 'h' -> '一'; 's' -> '丨'; 'p' -> '丿'; 'n', 'N' -> '丶'; else -> '乛' }
 }.joinToString("")

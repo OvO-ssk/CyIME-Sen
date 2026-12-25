@@ -283,13 +283,18 @@ internal fun activeVariant(runtime: File, variants: List<Pair<ModelInfo, File>>)
 
 /**
  * [existing] 已校验与 [source] 内容相同：不是同一个文件时，原子地换成 [source] 的硬链接。
- * 换不了（存储不支持硬链接等）就保持原样，内容本来就对，只是少省一份空间。
+ * MIUI 等 SELinux 策略会拒绝应用私有目录里建硬链接（EACCES），这时退一步换成指向 [source] 的符号链接，
+ * 同样不再多占一份空间；都换不了（如存储不支持链接）就保持原样，内容本来就对，只是少省一份空间。
  */
 internal fun relinkSameContent(source: File, existing: File) {
     if (runCatching { Files.isSameFile(source.toPath(), existing.toPath()) }.getOrDefault(true)) return
     val temporary = File(existing.parentFile, ".${existing.name}.${UUID.randomUUID()}.installing")
     try {
-        Files.createLink(temporary.toPath(), source.toPath())
+        try {
+            Files.createLink(temporary.toPath(), source.toPath())
+        } catch (_: Exception) {
+            try { Files.createSymbolicLink(temporary.toPath(), source.toPath()) } catch (_: Exception) { return }
+        }
         Files.move(temporary.toPath(), existing.toPath(),
             java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
     } catch (_: Exception) {

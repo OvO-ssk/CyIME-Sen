@@ -1307,7 +1307,6 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
         val FONT_LABEL = arrayOf("小", "中", "大", "特大", "巨大")
         /** 特大, the size every page opened with before. */
         const val DEFAULT_FONT = 3
-        private const val KEY_FONT = "font_size"
         /** Okabe-Ito colour-blind safe palette: orange, sky blue, bluish green, blue, vermillion, reddish purple, yellow, grey. */
         val PRESET_NAMES = listOf("这是我", "儿子", "女儿", "老伴", "孙子", "孙女", "医生", "邻居")
         /** Ready-made replies for a hard-of-hearing reader, by situation; one tap shows them to the other person. */

@@ -1677,9 +1677,6 @@ internal val LocalKeyboardResizePreviewState = compositionLocalOf { KeyboardResi
 /** Shares only the editor's visibility with the real floating drag bar; geometry stays unchanged. */
 internal val LocalKeyboardResizeOpacityEditing = compositionLocalOf<MutableState<Boolean>?> { null }
 
-// 兼容旧测试/调用方；新的 resize 不再依赖测量回读的 cardRect。
-internal val LocalKeyboardResizeCardRect = compositionLocalOf<ResizeRect?> { null }
-
 /** WCAG 对比度。 */
 private fun contrastRatio(a: Color, b: Color): Float {
     val la = a.luminance() + 0.05f

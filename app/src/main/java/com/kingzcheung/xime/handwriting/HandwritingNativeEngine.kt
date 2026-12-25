@@ -106,5 +106,4 @@ object HandwritingNativeEngine {
     private external fun nativeInitialize(modelPath: String): Boolean
     private external fun nativePredict(strokeData: FloatArray, mask: ByteArray, topK: Int): Array<String>?
     private external fun nativeRelease()
-    private external fun nativeIsInitialized(): Boolean
 }

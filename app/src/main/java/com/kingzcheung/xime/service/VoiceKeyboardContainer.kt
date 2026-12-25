@@ -31,11 +31,6 @@ class VoiceKeyboardContainer(
     private var lastLeftActive = false
     private var lastRightActive = false
 
-    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 0f
-    }
-
     fun enableVoiceButtonTracking() {
         isTrackingVoiceButtons = true
     }

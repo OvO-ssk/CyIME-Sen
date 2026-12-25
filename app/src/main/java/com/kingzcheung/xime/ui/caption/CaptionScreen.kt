@@ -556,9 +556,6 @@ class Turn(val key: Long, val speaker: SpeakerUi?, val segments: List<SegmentUi>
     val live: Boolean get() = segments.any { !it.confirmed }
 }
 
-/** Same speaker, less than this apart → one row; the unlabeled tail is its own live row. */
-private const val MERGE_GAP_MS = 10_000L
-
 /**
  * The caption page's edges. Full-screen pages opened from it (快捷回复) use the same edges, so their bottom
  * row of buttons lands exactly on the caption buttons: 返回 is where 回复 was pressed (user 2026-12-14).

@@ -31,7 +31,6 @@ class NgramFusionEngine(private val context: Context, private val userNgramCache
         }
     }
     
-    private var lambda = DEFAULT_LAMBDA
     private var isInitialized = false
     private var baseModel: BaseAssociationModel? = null
     /** 整词后面常接什么（从内置词库生成）；安装包里没有这个文件时为 null，联想照旧只用联想表。 */

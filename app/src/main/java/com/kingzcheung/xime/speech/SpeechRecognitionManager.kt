@@ -882,15 +882,6 @@ class SpeechRecognitionManager(
             if (!released && token == sessionId) action()
         }
     }
-
-    private fun bindSessionCallbacks(currentBackend: AsrBackend, token: Int, acceptsCallback: () -> Boolean) {
-        currentBackend.setCallbacks(
-            onResult = { text -> postForSession(token) { if (acceptsCallback()) resultCallback?.invoke(text) } },
-            onPartialResult = { text -> postForSession(token) { if (acceptsCallback()) partialResultCallback?.invoke(text) } },
-            onStateChange = { state -> postForSession(token) { if (acceptsCallback()) setState(state) } },
-            onError = { error -> postForSession(token) { if (acceptsCallback()) errorCallback?.invoke(error, true) } },
-        )
-    }
 }
 
 /** 识别后端没起来（不是录到一半停的）：提示直接说原因，不加「录音已停止」。 */

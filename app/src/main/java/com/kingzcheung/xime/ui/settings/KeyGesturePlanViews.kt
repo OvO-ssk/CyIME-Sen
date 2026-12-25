@@ -108,11 +108,3 @@ private fun PlanLine(gesture: String, result: String) {
             fontWeight = FontWeight.Bold)
     }
 }
-
-/** 上下左右四个方向以外这组功能还管的手势（不写成说明句，照 [KeySlide] 的名字写一行）。 */
-internal fun extraGestures(keyboard: SlideKeyboard, slides: Set<KeySlide>): List<Pair<String, String>> = buildList {
-    if (KeySlide.CURSOR in slides) add("←→横扫" to KeySlide.CURSOR.label)
-    if (KeySlide.STROKE in slides) add("拼音时划" to KeySlide.STROKE.label)
-    if (KeySlide.GLIDE in slides) add("连划几键" to KeySlide.GLIDE.label)
-    if (KeySlide.HANDWRITING in slides) add("空闲时写" to KeySlide.HANDWRITING.label)
-}
