@@ -283,22 +283,3 @@ private fun BoxScope.PullHint(band: RubberBand, hintColor: Color, verb: String) 
             modifier = Modifier.graphicsLayer { alpha = (abs(band.shown) / band.threshold).coerceIn(0f, 1f) })
     }
 }
-
-/**
- * 展开页的候选区：往左或往右划过门槛松手调 [onCollapse]，页面跟手挪，不够就弹回（只在「左右滑展开候选」打开时有）。
- * 上下划照旧滚列表；只认横着划（先过横向触摸阈值才算），不影响点候选、长按。
- */
-@Composable
-internal fun Modifier.swipeToCollapse(onCollapse: (() -> Unit)?): Modifier {
-    if (onCollapse == null) return this
-    val band = rememberRubberBand()
-    val currentCollapse by rememberUpdatedState(onCollapse)
-    return this
-        .semantics { customActions = listOf(CustomAccessibilityAction("收回候选") { currentCollapse(); true }) }
-        // 往左、往右划都收回（11-24 他：「两边滑都可以展开收起」）。
-        .rubberBandDrag(band, { true }, { 0f }) { currentCollapse() }
-        .graphicsLayer {
-            translationX = band.shown
-            alpha = 1f - 0.3f * (abs(band.shown) / (band.threshold * PULL_MAX_FACTOR)).coerceIn(0f, 1f)
-        }
-}

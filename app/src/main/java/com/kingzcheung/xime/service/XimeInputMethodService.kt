@@ -1035,9 +1035,6 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     internal fun restoreKeptKeyboardAfterPreparation() {
         keepStateOnHide.prepared(uiState.value.inputSessionId)?.let { restoreKeptKeyboard(it) }
     }
-    private var floatingWinX = 100
-    private var floatingWinY = 300
-    
     internal var isTrackingVoiceButtons = false
     internal var voiceRecordingStarted = false
     private var pendingVoiceAction: (() -> Unit)? = null
@@ -6654,18 +6651,6 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             lp.preferredDisplayModeId = wanted
             win.attributes = lp
         }.onFailure { FileLogger.w(TAG, "high refresh vote failed: ${it.message}") }
-    }
-
-    private fun moveFloatingWindow(dx: Int, dy: Int) {
-        window.window?.let { win ->
-            val lp = win.attributes
-            if (lp.gravity != (android.view.Gravity.TOP or android.view.Gravity.START)) {
-                lp.gravity = android.view.Gravity.TOP or android.view.Gravity.START
-            }
-            lp.x = (lp.x + dx).coerceAtLeast(0)
-            lp.y = (lp.y + dy).coerceAtLeast(0)
-            win.attributes = lp
-        }
     }
 
     private fun updateEnterKeyText(editorInfo: EditorInfo) {

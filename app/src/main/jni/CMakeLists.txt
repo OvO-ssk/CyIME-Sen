@@ -225,18 +225,6 @@ target_link_libraries(handwriting_jni
 
 target_link_options(handwriting_jni PRIVATE "-Wl,-z,max-page-size=16384")
 
-# CyLM decoder (from CyIME-Windows tools/cylm, commit 8d7107f). Not used by the IME yet: CylmNative.enabled is
-# false and nothing loads libcylm.so until a user-approved switch turns it on.
-add_library(cylm SHARED
-    cylm/cylm.cpp
-    cylm/cylm_jni.cpp
-)
-target_compile_definitions(cylm PRIVATE CYLM_LIBRARY CYLM_ORT)
-target_link_libraries(cylm onnxruntime)
-target_compile_features(cylm PRIVATE cxx_std_17)
-target_compile_options(cylm PRIVATE -O2 -Wno-unused-result)
-target_link_options(cylm PRIVATE "-Wl,-z,max-page-size=16384")
-
 # CPU 测速（CpuBenchmark.kt）：一段固定计算，给性能档位用。Debug 也固定 -O2，和正式包量出同样的数。
 add_library(cyime_cpubench SHARED
     cpu_bench.cc

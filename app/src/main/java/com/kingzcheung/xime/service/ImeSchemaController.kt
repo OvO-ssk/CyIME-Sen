@@ -1049,10 +1049,6 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
         }
     }
     
-    private fun updateKeyboardHeightPreview(heightDp: Int) {
-        service.keyboardContainer.updateHeight(heightDp)
-    }
-    
     internal fun setKeyboardHeight(heightDp: Int) {
         val isLandscape = service.resources.configuration.screenWidthDp > service.resources.configuration.screenHeightDp
         SettingsPreferences.setKeyboardHeightDp(service, heightDp, isLandscape)

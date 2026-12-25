@@ -31,9 +31,6 @@ internal data class ResizeRect(
 
 internal fun ResizeRect.toRect(): Rect = Rect(Offset(left, top), Offset(right, bottom))
 
-internal fun Rect.toResizeRect(): ResizeRect = ResizeRect(left, top, right, bottom)
-
-
 /** 把矩形完整收进给定边界；仅用于进入调节/窗口尺寸变化时消除历史越界状态。 */
 internal fun ResizeRect.coerceInside(bounds: ResizeRect): ResizeRect {
     val w = width.coerceAtMost(bounds.width).coerceAtLeast(1f)

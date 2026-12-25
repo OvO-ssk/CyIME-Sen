@@ -31,7 +31,6 @@ internal class PluginFrameworkContext(val application: Application) {
         lifecycleManager = PluginLifecycleManager(
             application = application,
             xmlManager = xmlManager,
-            installerManager = installerManager,
             loadedPlugins = loadedPlugins,
             pluginInstances = pluginInstances
         )

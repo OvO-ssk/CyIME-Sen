@@ -28,8 +28,10 @@ object ClipboardWordSegmenter {
     /** 索引里最长的词。更长的多是整句词条，分词时本来就按两字一档打折，收进来只占内存。 */
     private const val MAX_WORD = 8
     private const val INDEX_MAGIC = 0x43574931 // "CWI1"
-    private const val INDEX_VERSION = 1
+    private const val INDEX_VERSION = 2
     private const val INDEX_FILE = "clipboard_word_index.bin"
+    /** 词典没写频率时的默认值 100f 的 IEEE-754 位模式：索引里近一半词条都是它，文件里用位图标记、不逐条存。 */
+    private const val DEFAULT_FREQ_BITS = 0x42C80000
 
     private val mutex = Mutex()
     @Volatile private var cached: WordIndex? = null
@@ -265,20 +267,76 @@ object ClipboardWordSegmenter {
                 val total = input.readDouble()
                 val count = input.readInt()
                 if (count < 0 || count > 4_000_000) return null
-                val packed = LongArray(count) { input.readLong() }
+                val hashes = IntArray(count)
+                var prev = 0
+                for (i in 0 until count) {
+                    val hash = prev + readVarInt(input).toInt()
+                    hashes[i] = hash
+                    prev = hash
+                }
+                val defaultMask = ByteArray((count + 7) ushr 3)
+                input.readFully(defaultMask)
+                val packed = LongArray(count) { i ->
+                    val bits = if ((defaultMask[i ushr 3].toInt() shr (i and 7)) and 1 == 1) DEFAULT_FREQ_BITS else input.readInt()
+                    (hashes[i].toLong() shl 32) or (bits.toLong() and 0xFFFFFFFFL)
+                }
                 WordIndex(packed, total)
             }
         }.getOrNull()
     }
 
+    /**
+     * 索引文件（v2，约 6.8 MB；v1 直接存 8 字节一条要 13 MB）：
+     * 排序后的 32 位词哈希存相邻差值（varint，平均不到 2 字节），词频先存「是否默认值 100」的位图，
+     * 其余才写 4 字节原始浮点——词频一位不差，和内存里的 [WordIndex] 完全一致。
+     */
     private fun save(file: File, stamp: String, index: WordIndex) {
         DataOutputStream(BufferedOutputStream(file.outputStream())).use { output ->
             output.writeInt(INDEX_MAGIC)
             output.writeInt(INDEX_VERSION)
             output.writeUTF(stamp)
             output.writeDouble(index.total)
-            output.writeInt(index.packed.size)
-            index.packed.forEach(output::writeLong)
+            val count = index.packed.size
+            output.writeInt(count)
+            var prev = 0
+            for (entry in index.packed) {
+                val hash = (entry shr 32).toInt()
+                writeVarInt(output, (hash - prev).toLong() and 0xFFFFFFFFL)
+                prev = hash
+            }
+            val defaultMask = ByteArray((count + 7) ushr 3)
+            for (i in 0 until count) {
+                if (index.packed[i].toInt() == DEFAULT_FREQ_BITS) {
+                    defaultMask[i ushr 3] = (defaultMask[i ushr 3].toInt() or (1 shl (i and 7))).toByte()
+                }
+            }
+            output.write(defaultMask)
+            for (i in 0 until count) {
+                val bits = index.packed[i].toInt()
+                if (bits != DEFAULT_FREQ_BITS) output.writeInt(bits)
+            }
+        }
+    }
+
+    private fun writeVarInt(output: DataOutputStream, value: Long) {
+        var v = value
+        while (v >= 0x80) {
+            output.write(((v and 0x7FL) or 0x80L).toInt())
+            v = v ushr 7
+        }
+        output.write(v.toInt())
+    }
+
+    private fun readVarInt(input: DataInputStream): Long {
+        var result = 0L
+        var shift = 0
+        while (true) {
+            val b = input.read()
+            if (b < 0) throw java.io.EOFException()
+            result = result or ((b and 0x7F).toLong() shl shift)
+            if (b and 0x80 == 0) return result
+            shift += 7
+            if (shift > 35) throw java.io.IOException("bad varint")
         }
     }
 

@@ -1452,69 +1452,6 @@ object SchemaManager {
     private fun archiveTarget(entry: String, baseDir: String): String? =
         entry.takeIf { it.startsWith(baseDir) }?.removePrefix(baseDir)
 
-    private fun importZip(context: Context, uri: Uri, targetDir: File): Boolean {
-        try {
-            // 第一趟：收集文件名以检测共同根目录
-            val entryNames = mutableListOf<String>()
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                ZipInputStream(input.buffered()).use { zis ->
-                    var entry = zis.nextEntry
-                    while (entry != null) {
-                        if (!entry.isDirectory && !isAppleDouble(entry.name)) entryNames.add(entry.name)
-                        zis.closeEntry()
-                        entry = zis.nextEntry
-                    }
-                }
-            } ?: return false
-
-            val baseDir = findSchemaBaseDir(entryNames)
-            if (baseDir.isNotEmpty()) {
-                Log.i(TAG, "Found schema base directory: $baseDir, will strip it on extraction")
-            }
-
-            // 第二趟：解压文件，剥离基目录前缀
-            val importedSchemas = mutableSetOf<String>()
-            var extractedCount = 0
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                ZipInputStream(input.buffered()).use { zis ->
-                    var entry = zis.nextEntry
-                    while (entry != null) {
-                        val originalName = entry.name
-                        val name = archiveTarget(originalName, baseDir)
-                        if (name != null && !entry.isDirectory && !isAppleDouble(originalName) && !isProtectedImportName(name)) {
-                            val file = safeChild(targetDir, name)
-                            if (file == null) {
-                                Log.w(TAG, "Skip unsafe path: $name")
-                            } else {
-                                file.parentFile?.mkdirs()
-                                FileOutputStream(file).use { output ->
-                                    zis.copyTo(output)
-                                }
-                                extractedCount++
-
-                                when {
-                                    name.endsWith(".schema.yaml") ->
-                                        importedSchemas.add(name.removeSuffix(".schema.yaml").substringAfterLast('/'))
-                                    name.endsWith(".dict.yaml") ->
-                                        importedSchemas.add(name.removeSuffix(".dict.yaml").substringAfterLast('/'))
-                                }
-
-                            }
-                        }
-                        zis.closeEntry()
-                        entry = zis.nextEntry
-                    }
-                }
-            }
-
-            Log.i(TAG, "Imported zip: $extractedCount files extracted, schemas: $importedSchemas")
-            return true
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to import zip", e)
-            return false
-        }
-    }
-
     /**
      * 从 URL 下载文件到 market/{schemeId}/ 目录（仅下载，不解压）。
      * 支持任意文件类型（zip、tar.gz、yaml 等）。
