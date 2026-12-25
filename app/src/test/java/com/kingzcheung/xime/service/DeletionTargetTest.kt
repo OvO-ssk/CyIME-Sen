@@ -53,7 +53,7 @@ class DeletionTargetTest {
     /** 删字后候选栏只留建议条：编码、联想、同音字都不留，条上的条目和验证码原样带回（#929）。 */
     @Test fun onlyTheClipboardStripSurvivesDocumentDeletion() {
         val strip = CandidateState(candidates = listOf("123456", "刚复制的"), candidateComments = listOf("", ""),
-            isShowingRecentClipboard = true, clipboardExtractedCount = 0, smsVerificationCode = "123456")
+            isShowingRecentClipboard = true, smsVerificationCode = "123456")
         val kept = clipboardStripOnly(strip.copy(isComposing = true, inputText = "ni", associationCandidates = listOf("你")))
         assertEquals(listOf("123456", "刚复制的"), kept.candidates)
         assertEquals(listOf("", ""), kept.candidateComments)

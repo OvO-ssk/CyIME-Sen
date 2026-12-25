@@ -28,14 +28,6 @@ class ClipboardBoardTest {
         assertFalse(clipboardMatches(text("確認コード 123456"), ClipboardFilter.PHONE))
         assertFalse(clipboardMatches(text("こんにちは"), ClipboardFilter.ADDRESS))
     }
-    @Test fun gridAdaptsToPanelWidthInsteadOfOrientation() {
-        assertEquals(1, clipboardColumnCount(240f))
-        assertEquals(2, clipboardColumnCount(360f))
-        assertEquals(3, clipboardColumnCount(500f))
-        assertEquals(5, clipboardColumnCount(1000f))
-        assertEquals(5, clipboardColumnCount(1800f))
-    }
-
     @Test fun roomTextPinsAndImagePinsShareOneChronologicalFrontWithoutChangingIdentities() {
         val text = listOf(ClipboardItem(1, "old fixed", timestamp = 1, isPinned = true),
             ClipboardItem(2, "latest text", timestamp = 100))

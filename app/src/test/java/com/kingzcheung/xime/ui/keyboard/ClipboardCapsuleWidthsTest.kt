@@ -22,18 +22,4 @@ class ClipboardCapsuleWidthsTest {
         // 原文短（少见）：提取胶囊可以多占，原文不被压窄。
         assertEquals(680 to 300, clipboardCapsuleWidths(1000, 20, 900, 300))
     }
-
-    @Test fun clipboardDisplayCarriesTheSplit() {
-        val state = CandidateBarState.from(
-            candidates = listOf("https://example.com/a", "原文 https://example.com/a?utm_source=x"),
-            candidateComments = emptyList(), inputText = "", isComposing = false,
-            associationCandidates = emptyList(), isShowingRecentClipboard = true, hasNextPage = false,
-            clipboardExtractedCount = 1)
-        assertEquals(1, (state as CandidateBarState.ClipboardDisplay).extractedCount)
-        // 数目越界时夹到候选数以内。
-        val clamped = CandidateBarState.from(candidates = listOf("原文"), candidateComments = emptyList(),
-            inputText = "", isComposing = false, associationCandidates = emptyList(),
-            isShowingRecentClipboard = true, hasNextPage = false, clipboardExtractedCount = 5)
-        assertEquals(1, (clamped as CandidateBarState.ClipboardDisplay).extractedCount)
-    }
 }

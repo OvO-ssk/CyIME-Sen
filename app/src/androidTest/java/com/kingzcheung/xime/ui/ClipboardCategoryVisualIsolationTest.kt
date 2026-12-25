@@ -129,7 +129,7 @@ class ClipboardCategoryVisualIsolationTest {
                             onRemove = {}, onPhotoAccess = {}, onPick = {},
                             onSystemPaste = {}, onShare = { _, _ -> }, onPullRemote = null,
                             // In list mode text is one column, while IMAGE remains a masonry grid.
-                            listLayout = true, galleryPhotosEnabled = galleryEnabled.value,
+                            compactLayout = true, galleryPhotosEnabled = galleryEnabled.value,
                         )
                     }
                 }

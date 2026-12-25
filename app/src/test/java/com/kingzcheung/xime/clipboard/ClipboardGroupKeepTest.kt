@@ -130,7 +130,7 @@ class ClipboardGroupKeepTest {
             val shown = clipboardCards(items, emptyList(), ClipboardFilter.ALL, pins).filter {
                 clipboardMatches(it, reopened, store.state.value)
             }
-            val content = clipboardBoardContent(shown, pins, columns = 1, pinsExpanded = false)
+            val content = clipboardBoardContent(shown, pins, pinsExpanded = false)
             assertEquals(listOf("新收藏", "历史内容"), content.pinned.map { (it as ClipboardCard.Text).item.text })
             assertTrue(content.recent.isEmpty())
         } finally {

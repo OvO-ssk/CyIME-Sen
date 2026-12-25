@@ -76,7 +76,7 @@ class ClipboardLinkChoicesTest {
         // 什么都提取不出来：只有原文，还是一个胶囊。
         val plain = listOf(ClipboardItem(1, "明天下午三点开会"))
         assertEquals(listOf(ClipboardLinkChoices.Choice(0, "明天下午三点开会")), ClipboardLinkChoices.expandItems(plain))
-        assertEquals(0, ClipboardLinkChoices.extractedCount(plain))
+        assertEquals(0, ClipboardLinkChoices.expandItems(plain).count { it.extracted })
     }
 
     private fun numbers(text: String) = ClipboardLinkChoices.numberChoices(text)

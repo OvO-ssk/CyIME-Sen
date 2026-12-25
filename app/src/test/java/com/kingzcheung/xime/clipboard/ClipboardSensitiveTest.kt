@@ -100,7 +100,7 @@ class ClipboardSensitiveTest {
         // The password gives only its own text (no clean link, no number); the ordinary link still gets one,
         // in the short capsule in front of the originals.
         assertEquals(listOf(1, 0, 1), choices.map { it.source })
-        assertEquals(1, ClipboardLinkChoices.extractedCount(items))
+        assertEquals(1, choices.count { it.extracted })
         assertEquals(listOf("https://example.com/b", ClipboardLinkChoices.SENSITIVE_MASK, "https://example.com/b?utm_source=x"),
             choices.map { ClipboardLinkChoices.shownText(items, it) })
         assertEquals("https://example.com/a?utm_source=x 密码 13812345678", choices[1].text)

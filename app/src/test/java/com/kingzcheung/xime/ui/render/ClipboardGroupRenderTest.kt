@@ -357,6 +357,6 @@ internal fun ClipboardGroupTestBoard(width: Int, text: List<ClipboardItem>, pins
         onPullRemote = null, onAddPinned = {}, onEditText = { _, _, _ -> },
         groups = groups, initialTabKey = tab, onManageGroups = {},
         newCopyAt = newCopyAt, onCopyLocated = onCopyLocated,
-        listLayout = list, unpinnedTextTotal = total,
+        compactLayout = list, unpinnedTextTotal = total,
         modifier = Modifier.width(width.dp).height(220.dp))
 }

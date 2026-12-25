@@ -193,37 +193,34 @@ class ClipboardSelectionPinsUiTest {
 
     private fun assertCollapsedLayout(width: Int, height: Int, dark: Boolean = false) {
         show(pinnedAndRecent(pinCount = 100), width = width, height = height, dark = dark)
-        val columns = clipboardColumnCount(width.toFloat())
         val region = rule.onNodeWithTag("clipboard-records-region").fetchSemanticsNode().boundsInRoot
         val first = rule.onNodeWithTag("clipboard-card:text:1").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val last = rule.onNodeWithTag("clipboard-card:text:$columns").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val recent = rule.onNodeWithTag("clipboard-card:text:1000").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        assertEquals("Collapsed pins must occupy one row", first.top, last.top, 1f)
         assertTrue("Recent item must start after the pinned row", recent.top >= first.bottom)
         assertTrue("Recent copy must remain in the viewport", recent.top < region.bottom)
         assertTrue("Pinned preview must be bounded", first.height <= region.height * .4f)
-        rule.onNodeWithTag("clipboard-card:text:${columns + 1}").assertDoesNotExist()
+        // 12-23 去掉平铺多列后只留最上面一条固定内容。
+        rule.onNodeWithTag("clipboard-card:text:2").assertDoesNotExist()
         rule.onNodeWithTag("clipboard-pins-toggle").assertIsDisplayed()
         // Pinned records are one line high, and the toolbar uses the same pill as the divider.
         assertEquals("pinned record is one line high", 40f * .4f, first.height, 1f)
         rule.onNodeWithText(if (width >= 360) "固定 100" else "100", useUnmergedTree = true).assertExists()
-        rule.onNodeWithText("展开 ${100 - columns} 条", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("展开 99 条", useUnmergedTree = true).assertExists()
     }
 
     @Test fun collapsingPinsRemovesHiddenRecordsFromKeyboardNavigation() {
         show(pinnedAndRecent(pinCount = 8), keyboardActive = true)
         rule.onNodeWithTag("clipboard-pins-toggle").performClick()
-        rule.runOnIdle { keyboard.dispatch(ClipboardNavigation.DOWN) }
         rule.waitForIdle()
-        rule.onNodeWithTag("clipboard-card:text:3").assertIsFocused()
-        rule.onNodeWithTag("clipboard-pins-toggle").performClick()
-        rule.waitForIdle()
-        rule.onNodeWithTag("clipboard-card:text:3").assertDoesNotExist()
+        rule.onNodeWithTag("clipboard-card:text:2").assertDoesNotExist()
         rule.runOnIdle { keyboard.dispatch(ClipboardNavigation.DOWN) }
         rule.waitForIdle()
         rule.onNodeWithTag("clipboard-card:text:1000").assertIsFocused()
         rule.runOnIdle { keyboard.dispatch(ClipboardNavigation.CONFIRM) }
         rule.runOnIdle { assertEquals("刚复制的内容", pasted) }
+        rule.onNodeWithTag("clipboard-pins-toggle").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("clipboard-card:text:3").assertExists()
     }
 
     private fun pinnedAndRecent(pinCount: Int): List<ClipboardItem> =

@@ -36,8 +36,10 @@ class LearningDataTest {
             CompositionLocalProvider(LocalDensity provides Density(1f, font)) {
                 MaterialTheme {
                     Column(Modifier.requiredSize(w.dp,h.dp).testTag("learning-host").verticalScroll(rememberScrollState())) {
-                        LearningDataControls(190,255,50000,false,"已保存到本机",
-                            {clicked += "save"},{clicked += "refresh"},{clicked += "export"},{clicked += "import"})
+                        LearningDataControls(unique = 190, observations = 255, phrasePairs = 50000, profileSize = 0,
+                            busy = false, status = "已保存到本机",
+                            onSave = {clicked += "save"}, onRefresh = {clicked += "refresh"},
+                            onExport = {clicked += "export"}, onImport = {clicked += "import"})
                     }
                 }
             }
