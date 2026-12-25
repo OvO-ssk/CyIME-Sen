@@ -531,7 +531,8 @@ private fun AnswerSection(facts: SetupFacts, answers: SetupAnswers, onAnswers: (
         Triple(VoiceUse.OFTEN, "边说边出字", "说话时实时显示文字，停顿后自动纠错并添加标点"),
         Triple(VoiceUse.SOMETIMES, "停顿后出字", "说完一句后显示带标点的识别结果，模型占用空间较小"),
         Triple(VoiceUse.NEVER, "不用语音", "关闭语音输入，仅保留字幕所需的语音模型"),
-    ), answers.voice, "setup-voice") { onAnswers(answers.copy(voice = it)) }
+    ), answers.voice, "setup-voice",
+        note = "语音识别模型不在向导里自动下载，可稍后在「语音设置」中按需下载。") { onAnswers(answers.copy(voice = it)) }
     val speaker = facts.sizes[BuiltinModelCatalog.SPEAKER_MODEL]?.takeIf { it > 0 }?.let { "(${SetupGuidePlanner.mbText(it)})" }.orEmpty()
     val icon = when {
         !facts.captionIconChangeable -> "保留桌面上的「字幕」快捷方式"

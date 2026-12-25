@@ -442,17 +442,26 @@ object SetupGuidePlanner {
         // 语音：说完出字（SenseVoice，错字约为单独边说边出字的一半、带标点）是默认；
         // 边说边出字要再加 226 MB，并且说话时两个模型一起跑，入门机型和空间紧张时不推荐。
         val voiceNeeded = answers.voice != VoiceUse.NEVER || answers.caption
-        // 字幕只用说完出字时一整句一下子冒出来，看的人跟不上，所以用字幕也配边说边出字。
-        var streaming = voiceNeeded && !light && !tight && !saver && (answers.voice == VoiceUse.OFTEN || answers.caption)
+        // OOBE（首次引导）阶段不再自动下载语音模型：语音模型体积大（SenseVoice 约 230 MB、边说边出字再加 226 MB），
+        // 改成用户之后在「语音设置」里自己选、自己下。向导只保留已经装在手机上的语音模型，不替人下新的，也不替人删。
+        // 字幕只用说完出字时一整句一下子冒出来，看的人跟不上，所以用字幕也配边说边出字——同样只在 Paraformer 已装时推荐。
+        var streaming = voiceNeeded && !light && !tight && !saver && (answers.voice == VoiceUse.OFTEN || answers.caption) &&
+            available(SpeechModelCatalog.PARAFORMER)
         // 整句精修（X-ASR，136 MB）：不再主动推荐下载。11-01 的「8.5% → 5.5%」是电脑外放给平板听、多半靠网络录音拉开的；
         // 用户本人在平板上实际说话 X-ASR 明显不如 SenseVoice（2026-11-22），整句定稿默认改回 SenseVoice，X-ASR 要在语音页自己选。
         // 已经下好的留着（可能选着它），空间极紧或有内存焦虑才删，以后在语音设置里还能下。
         var xasr = answers.voice != VoiceUse.NEVER && !saver &&
             SpeechModelCatalog.XASR in facts.installed && !veryTight
-        if (answers.voice == VoiceUse.OFTEN && !streaming) notes += when {
-            light -> "这台${facts.device}${memoryText(facts.memoryBytes)}。同时运行两个语音模型可能卡顿，建议先用「停顿后出字」。"
-            saver && !tight -> "已选择优先节省内存，先用「停顿后出字」可少占 226 MB。"
-            else -> "${facts.device}剩余空间不到 3 GB，先用「停顿后出字」可少占 226 MB。"
+        if (answers.voice == VoiceUse.OFTEN && !streaming) {
+            val note = when {
+                light -> "这台${facts.device}${memoryText(facts.memoryBytes)}。同时运行两个语音模型可能卡顿，建议先用「停顿后出字」。"
+                saver && !tight -> "已选择优先节省内存，先用「停顿后出字」可少占 226 MB。"
+                tight -> "${facts.device}剩余空间不到 3 GB，先用「停顿后出字」可少占 226 MB。"
+                !available(SpeechModelCatalog.PARAFORMER) ->
+                    "语音模型不在向导里自动下载：之后可在「语音设置」里下载「边说边出字」的模型。"
+                else -> ""
+            }
+            if (note.isNotEmpty()) notes += note
         }
 
         // 整句模型：完整 198 MB、精简 49 MB、小 24 MB。已经有哪一档就留哪一档。
@@ -473,7 +482,8 @@ object SetupGuidePlanner {
 
         fun needed(): List<String> = buildList {
             add(HANDWRITING)
-            if (voiceNeeded) add(SpeechModelCatalog.SENSEVOICE)
+            // 语音模型不在 OOBE 阶段自动下载：已装着的留（不列进可删），没装的等用户到「语音设置」里自己下。
+            if (voiceNeeded && SpeechModelCatalog.SENSEVOICE in facts.installed) add(SpeechModelCatalog.SENSEVOICE)
             if (streaming) add(SpeechModelCatalog.PARAFORMER)
             if (xasr) add(SpeechModelCatalog.XASR)
             if (voiceNeeded && facts.japanese) {
