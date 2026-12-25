@@ -2,9 +2,7 @@ package com.kingzcheung.xime.model
 
 import android.content.Context
 import com.kingzcheung.xime.settings.SettingsPreferences
-import com.kingzcheung.xime.speech.AsrModelManager
 import com.kingzcheung.xime.speech.SpeechModelCatalog
-import com.kingzcheung.xime.speech.SpeechModelSelection
 import com.kingzcheung.xime.util.FileLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +19,11 @@ import kotlinx.coroutines.flow.StateFlow
 /** 首次打开应用时安装默认模型；与市场共用下载器、版本和目录，不另建模型副本。 */
 object DefaultModelInstaller {
     internal val modelIds = setOf("ochwpro", SpeechModelCatalog.PARAFORMER, SpeechModelCatalog.SENSEVOICE)
+    /** 语音识别模型：不在 OOBE / 首次默认里自动下载，免得一装好就在后台拉几百 MB，改由用户在「语音设置」里按需下载。 */
+    private val speechModelIds = setOf(
+        SpeechModelCatalog.SENSEVOICE, SpeechModelCatalog.PARAFORMER, SpeechModelCatalog.XASR, SpeechModelCatalog.QWEN3_ASR_06B,
+        SpeechModelCatalog.ZIPFORMER, SpeechModelCatalog.ZIPFORMER_TWO_PASS, SpeechModelCatalog.ZIPFORMER_JA_INT8, SpeechModelCatalog.ZIPFORMER_JA,
+    )
     private val started = AtomicBoolean(false)
     private val observingNetwork = AtomicBoolean(false)
     @Volatile private var bundledReady = false
@@ -90,16 +93,9 @@ object DefaultModelInstaller {
      * alternatives remain under the model centre's control, not a new auto-download loop. */
     internal fun requestedModelIds(context: Context): List<String> = buildList {
         add("ochwpro")
-        if (SettingsPreferences.isSttEnabled(context) && SettingsPreferences.isSttUseLocal(context)) {
-            fun dependencies(mode: String): List<String> = listOf(SpeechModelSelection.primary(mode)) +
-                if (SpeechModelSelection.hasCorrection(mode)) listOf(SpeechModelCatalog.SENSEVOICE) else emptyList()
-            val manager = AsrModelManager(context)
-            val choices = context.getSharedPreferences("asr_model", Context.MODE_PRIVATE)
-            val current = dependencies(manager.getSelectedModelId()) + com.kingzcheung.xime.settings.InputLanguage.speech
-                .filter { choices.contains("selected_model_${it.id}") }.flatMap { dependencies(manager.getSelectedModelId(it)) }
-            addAll(dependencies(DeviceDefaults.voiceModel(context)).filter { it in current })
-        }
-        addAll(guideIds(context))
+        // 语音模型不再在首次启动 / OOBE 阶段自动下载（以前这里按设备默认语音模型排队）；
+        // 旧版本向导记下的语音模型请求也一并跳过，留到用户在语音设置里自己下载。
+        addAll(guideIds(context).filterNot { it in speechModelIds })
     }.distinct()
 
     internal fun isPendingDefault(context: Context, id: String): Boolean =
@@ -172,19 +168,6 @@ object DefaultModelInstaller {
                         if (complete && ModelManager.isModelDownloaded(app, model)) {
                             // 完成后不再自动补回，用户在模型中心删除模型也是有效选择。
                             markHandled(app, id)
-                            if (id == DeviceDefaults.voiceModel(app)) {
-                                val settings = SettingsPreferences.getPrefsPublic(app)
-                                // 只为尚未选择语音后端的新用户设置本地默认值。
-                                val editor = settings.edit()
-                                if (!settings.contains(SettingsPreferences.KEY_STT_ENABLED)) {
-                                    editor.putBoolean(SettingsPreferences.KEY_STT_ENABLED, true)
-                                }
-                                if (!settings.contains(SettingsPreferences.KEY_STT_USE_LOCAL) &&
-                                    SettingsPreferences.getSttOnlinePluginId(app).isBlank()) {
-                                    editor.putBoolean(SettingsPreferences.KEY_STT_USE_LOCAL, true)
-                                }
-                                editor.apply()
-                            }
                         }
                     }
                     if (pending.none { isPendingDefault(app, it) }) return@launch

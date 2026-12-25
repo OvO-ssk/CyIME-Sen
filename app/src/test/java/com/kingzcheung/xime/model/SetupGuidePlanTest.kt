@@ -29,8 +29,8 @@ class SetupGuidePlanTest {
     @Test fun lightPhoneOnLiteGetsTheSmallestWorkingSet() {
         val plan = SetupGuidePlanner.plan(facts(DeviceModelTier.LIGHT), SetupAnswers(VoiceUse.SOMETIMES, t9 = false, caption = false))
         // 全拼 26 键整句也用词组模型（11-15）：轻量版没带，下小模型（12-02）。X-ASR 不再推荐下载（11-22）。
-        assertEquals(setOf(SpeechModelCatalog.SENSEVOICE, "ochwpro", CandidateModelCatalog.NGRAM_LITE),
-            plan.keepIds())
+        // OOBE 阶段不再自动下载语音模型：SenseVoice / Paraformer 都不在向导里下载。
+        assertEquals(setOf("ochwpro", CandidateModelCatalog.NGRAM_LITE), plan.keepIds())
         assertEquals(SpeechModelCatalog.SENSEVOICE, plan.voiceMode)
         assertTrue(plan.keep.all { it.source == SetupSource.DOWNLOAD })
         assertTrue(plan.remove.isEmpty())
@@ -53,10 +53,20 @@ class SetupGuidePlanTest {
 
     @Test fun frequentVoiceOnStrongPhoneStreamsAndRefines() {
         val plan = SetupGuidePlanner.plan(facts(DeviceModelTier.ENHANCED), SetupAnswers(VoiceUse.OFTEN, t9 = true, caption = false))
-        assertEquals(SpeechModelCatalog.TWO_PASS, plan.voiceMode)
-        assertTrue(plan.keepIds().containsAll(setOf(SpeechModelCatalog.PARAFORMER, SpeechModelCatalog.SENSEVOICE,
+        // OOBE 阶段不再自动下载语音模型：没装 Paraformer 时不配边说边出字，也不下载 SenseVoice。
+        assertEquals(SpeechModelCatalog.SENSEVOICE, plan.voiceMode)
+        assertFalse(SpeechModelCatalog.PARAFORMER in plan.keepIds())
+        assertFalse(SpeechModelCatalog.SENSEVOICE in plan.keepIds())
+        assertTrue(CandidateModelCatalog.NGRAM_LITE in plan.keepIds())
+        assertTrue(plan.notes.toString(), plan.notes.any { "不在向导里自动下载" in it })
+        // 已经装了 Paraformer / SenseVoice 的照旧配边说边出字（不下新的）。
+        val installed = SetupGuidePlanner.plan(facts(DeviceModelTier.ENHANCED,
+            installed = setOf(SpeechModelCatalog.PARAFORMER, SpeechModelCatalog.SENSEVOICE)),
+            SetupAnswers(VoiceUse.OFTEN, t9 = true, caption = false))
+        assertEquals(SpeechModelCatalog.TWO_PASS, installed.voiceMode)
+        assertTrue(installed.keepIds().containsAll(setOf(SpeechModelCatalog.PARAFORMER, SpeechModelCatalog.SENSEVOICE,
             CandidateModelCatalog.NGRAM_LITE)))
-        assertFalse(SpeechModelCatalog.XASR in plan.keepIds())
+        assertFalse(SpeechModelCatalog.XASR in installed.keepIds())
     }
 
     // 2026-11-22：用户本人在平板上说话 X-ASR 不如 SenseVoice，整句定稿默认 SenseVoice；向导不再推荐下载 X-ASR，已下好的留着。
@@ -163,9 +173,18 @@ class SetupGuidePlanTest {
     @Test fun captionKeepsVoiceModelsEvenWithoutVoiceTyping() {
         val plan = SetupGuidePlanner.plan(facts(DeviceModelTier.STANDARD), SetupAnswers(VoiceUse.NEVER, t9 = false, caption = true))
         assertFalse(plan.sttEnabled)
-        assertTrue(plan.keepIds().containsAll(setOf(SpeechModelCatalog.SENSEVOICE, SpeechModelCatalog.PARAFORMER,
-            BuiltinModelCatalog.SPEAKER_MODEL)))
+        // OOBE 不再自动下载语音模型：字幕只保留已装的语音模型，没装的不下载；说话人识别模型照旧。
+        assertTrue(plan.keepIds().contains(BuiltinModelCatalog.SPEAKER_MODEL))
+        assertFalse(SpeechModelCatalog.SENSEVOICE in plan.keepIds())
+        assertFalse(SpeechModelCatalog.PARAFORMER in plan.keepIds())
         assertFalse(SpeechModelCatalog.XASR in plan.keepIds())
+        // 已经装了的字幕用语音模型保留，不列进可删。
+        val installed = SetupGuidePlanner.plan(facts(DeviceModelTier.STANDARD,
+            installed = setOf(SpeechModelCatalog.SENSEVOICE, SpeechModelCatalog.PARAFORMER)),
+            SetupAnswers(VoiceUse.NEVER, t9 = false, caption = true))
+        assertTrue(installed.keepIds().containsAll(setOf(SpeechModelCatalog.SENSEVOICE, SpeechModelCatalog.PARAFORMER,
+            BuiltinModelCatalog.SPEAKER_MODEL)))
+        assertFalse(SpeechModelCatalog.XASR in installed.keepIds())
     }
 
     @Test fun meteredNetworkWaitsForWifi() {

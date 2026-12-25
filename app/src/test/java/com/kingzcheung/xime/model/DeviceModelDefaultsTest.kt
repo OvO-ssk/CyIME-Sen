@@ -180,7 +180,8 @@ class DeviceModelDefaultsTest {
             assertEquals(tier, com.kingzcheung.xime.settings.PerformanceProfile.matching(performance))
             assertEquals(hardware.maxCpuKHz, stores.values()["device_initial_max_cpu_khz"])
             assertFalse(stores.values("asr_model").containsKey("selected_model"))
-            val expected = setOf("ochwpro", SpeechModelCatalog.SENSEVOICE)
+            // OOBE / 首次默认不再自动下载语音模型：只排手写模型。
+            val expected = setOf("ochwpro")
             assertEquals(expected, DefaultModelInstaller.requestedModelIds(context).toSet())
         }
     }
@@ -233,7 +234,8 @@ class DeviceModelDefaultsTest {
     @Test fun senseVoiceDefaultRequestsOnlySenseVoiceAndManualParaformerCorrectionStillWorks() {
         val stores = Stores()
         DeviceDefaults.initialize(stores.context) { device() }
-        assertTrue(DefaultModelInstaller.isPendingDefault(stores.context, SpeechModelCatalog.SENSEVOICE))
+        // 语音模型不在 OOBE / 首次默认里自动下载（用户之后在语音设置里自己下）。
+        assertFalse(DefaultModelInstaller.isPendingDefault(stores.context, SpeechModelCatalog.SENSEVOICE))
         assertFalse(DefaultModelInstaller.isPendingDefault(stores.context, SpeechModelCatalog.PARAFORMER))
         val manager = AsrModelManager(stores.context)
         manager.setFirstPassModel(SpeechModelCatalog.PARAFORMER)
@@ -255,15 +257,15 @@ class DeviceModelDefaultsTest {
         SettingsPreferences.setSttOnlinePluginId(context, "online-provider")
         assertEquals(listOf("ochwpro"), DefaultModelInstaller.requestedModelIds(context))
         SettingsPreferences.setSttOnlinePluginId(context, "")
-        // 存的「不用本地」在在线接口没测试通过时不算数：语音仍用本地模型，照常下载。
+        // 存的「不用本地」在在线接口没测试通过时不算数：语音仍用本地模型，但 OOBE 阶段不自动下载语音模型。
         SettingsPreferences.setSttUseLocal(context, false)
-        assertEquals(listOf("ochwpro", "sensevoice-multilingual-int8"), DefaultModelInstaller.requestedModelIds(context))
+        assertEquals(listOf("ochwpro"), DefaultModelInstaller.requestedModelIds(context))
     }
 
     @Test fun completedOrDeletedModelsAreNotAutomaticallyRestored() {
         val stores = Stores()
         DeviceDefaults.initialize(stores.context) { device(3 * gib) }
-        val id = SpeechModelCatalog.SENSEVOICE
+        val id = "ochwpro"
         assertTrue(DefaultModelInstaller.isPendingDefault(stores.context, id))
         DefaultModelInstaller.markHandled(stores.context, id)
         assertFalse(DefaultModelInstaller.isPendingDefault(stores.context, id))
@@ -280,10 +282,10 @@ class DeviceModelDefaultsTest {
         val staging = files.newFolder("staging")
         val destination = files.newFolder("installed")
         java.io.File(destination, "existing").writeText("preserve")
-        assertTrue(DefaultModelInstaller.isPendingDefault(context, SpeechModelCatalog.SENSEVOICE))
-        SettingsPreferences.setSttEnabled(context, false)
+        assertTrue(DefaultModelInstaller.isPendingDefault(context, "ochwpro"))
+        DefaultModelInstaller.markHandled(context, "ochwpro")
         assertFalse(guard.install(generation, staging, destination,
-            { DefaultModelInstaller.isPendingDefault(context, SpeechModelCatalog.SENSEVOICE) }) { fail("must not install") })
+            { DefaultModelInstaller.isPendingDefault(context, "ochwpro") }) { fail("must not install") })
         assertEquals("preserve", java.io.File(destination, "existing").readText())
         assertTrue(staging.exists())
     }
