@@ -17,6 +17,8 @@ class SplitPartLabelTest {
     @Test fun wordsAndLineBreaksAreUnchanged() {
         assertEquals("剪贴板", splitPartLabel("剪贴板"))
         assertEquals("a b", splitPartLabel("a b"))
-        assertEquals("换行", splitPartLabel(" \n"))
+        // 12-06 起换行显示成段落标记 ⏎，不再是「换行」两个汉字。
+        assertEquals("⏎", splitPartLabel(" \n"))
+        assertEquals("ab⏎", splitPartLabel("a\nb"))
     }
 }

@@ -217,7 +217,7 @@ class UnifiedLongPressRenderTest {
         rule.waitForIdle()
         assertEquals(listOf("¾"), committed)
 
-        // 2) 深色模式长按 1（10 项全屏宽）与底排句号键（收口 D25）。
+        // 2) 深色模式长按 1（10 项全屏宽）与底排（，。）键（收口 D25：长按弹常用标点快捷条）。
         committed.clear()
         val key1 = rule.onNodeWithTag("number-row-key:0", true)
         rule.mainClock.autoAdvance = false
@@ -230,7 +230,8 @@ class UnifiedLongPressRenderTest {
         assertEquals(listOf("¹"), committed)
 
         committed.clear()
-        val periodKey = rule.onNodeWithTag("qwerty-period-key", true)
+        // 12-13 底排六键后右侧独立句号键并进（，。），长按它弹标点条。
+        val periodKey = rule.onNodeWithTag("qwerty-comma-period-key", true)
         rule.mainClock.autoAdvance = false
         holdUntilSettled(periodKey)
         rule.onNodeWithTag("key-choice-popup", true).assertExists()

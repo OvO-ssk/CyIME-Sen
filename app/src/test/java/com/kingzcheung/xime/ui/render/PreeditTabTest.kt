@@ -287,6 +287,7 @@ class PreeditTabTest {
         val style = mutableStateOf(SettingsPreferences.PREEDIT_STYLE_LINE)
         val toneData = mutableStateOf<com.kingzcheung.xime.rime.PinyinTones.Data?>(tones)
         val nineKey = mutableStateOf(false)
+        val apostrophe = mutableStateOf(false)
         val state = CandidateBarState.ChineseCandidates(listOf("就是这样", "就是", "就"),
             inputText = "jiushizheyang", preeditText = "jiu shi zhe yang", hasMore = true)
         rule.setContent {
@@ -295,7 +296,8 @@ class PreeditTabTest {
                 Box(Modifier.fillMaxWidth().height(200.dp))
                 Box(Modifier.width(400.dp).height(44.dp).background(Color.White)) {
                     CompositionLocalProvider(LocalKeyboardPalette provides palette,
-                        LocalKeyboardInputPreferences provides KeyboardInputPreferences(preeditStyle = style.value),
+                        LocalKeyboardInputPreferences provides KeyboardInputPreferences(preeditStyle = style.value,
+                            preeditSeparatorApostrophe = apostrophe.value),
                         LocalPreeditToneData provides toneData.value) {
                         CandidateBar(state = if (nineKey.value) state.copy(preeditText = "jiu shi'zhe yang'") else state,
                             visuals = CandidateBarVisuals(Color.Transparent, palette.candidateText, Color.Gray, palette.accent,
@@ -314,9 +316,13 @@ class PreeditTabTest {
         rule.onNodeWithTag("candidate-preedit-text", true).assert(hasShown("jiù shì zhè yàng"))
 
         rule.runOnIdle { nineKey.value = true }
-        rule.onNodeWithTag("candidate-preedit-text", true).assert(hasShown("jiù shì'zhè yàng'"))
-        rule.runOnIdle { toneData.value = null }
-        rule.onNodeWithTag("candidate-preedit-text", true).assert(hasShown("jiu shi'zhe yang'"))
+        // 默认「拼音分隔符 = 空格」（12-18）：九键的手动分词号也显示成空格，句尾留一个空格。
+        rule.onNodeWithTag("candidate-preedit-text", true).assert(hasShown("jiù shì zhè yàng "))
+        // 切到「分词号 '」显示：所有音节间都显示成 '。
+        rule.runOnIdle { apostrophe.value = true }
+        rule.onNodeWithTag("candidate-preedit-text", true).assert(hasShown("jiù'shì'zhè'yàng'"))
+        rule.runOnIdle { apostrophe.value = false; toneData.value = null }
+        rule.onNodeWithTag("candidate-preedit-text", true).assert(hasShown("jiu shi zhe yang "))
         rule.runOnIdle { nineKey.value = false }
         rule.onNodeWithTag("candidate-preedit-text", true).assert(hasShown("jiu shi zhe yang"))
     }

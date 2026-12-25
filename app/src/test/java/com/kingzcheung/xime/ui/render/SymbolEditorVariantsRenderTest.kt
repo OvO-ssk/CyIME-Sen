@@ -31,9 +31,13 @@ import java.io.File
  * 「自定义按键」26 键页（用户 11-15）：「键上显示」里的三个开关切到哪种情形就编辑哪一套。设了 CYIME_RENDER_OUT 时另存截图。
  */
 @RunWith(AndroidJUnit4::class)
-@Config(sdk = [34], application = Application::class, qualifiers = "w420dp-h1400dp-xhdpi")
+@Config(sdk = [34], application = SymbolEditorVariantsRenderTest.IsolatedApplication::class,
+    qualifiers = "w420dp-h1400dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SymbolEditorVariantsRenderTest {
+    /** 独立 Application 让 Robolectric 用干净沙箱，避免同 fork 前序用例的静态偏好/配置缓存卡住异步加载。 */
+    class IsolatedApplication : Application()
+
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private fun shot(name: String) {
@@ -50,15 +54,30 @@ class SymbolEditorVariantsRenderTest {
         crop.recycle(); bitmap.recycle()
     }
 
-    private fun waitForVariant(variant: CornerVariant) = rule.waitUntil(10_000) {
-        rule.onAllNodesWithText(variant.label, substring = true).fetchSemanticsNodes().isNotEmpty() &&
-            rule.onAllNodesWithTag("symbol-row-input").fetchSemanticsNodes().isNotEmpty() &&
-            runCatching { rule.onNodeWithTag("symbol-row-input").assertIsEnabled() }.isSuccess
+    private fun waitForVariant(variant: CornerVariant) {
+        try {
+            rule.waitForIdle()
+            rule.waitUntil(30_000) {
+                rule.onAllNodesWithText(variant.label, substring = true).fetchSemanticsNodes().isNotEmpty() &&
+                    rule.onAllNodesWithTag("symbol-row-input").fetchSemanticsNodes().isNotEmpty() &&
+                    runCatching { rule.onNodeWithTag("symbol-row-input").assertIsEnabled() }.isSuccess
+            }
+        } catch (e: ComposeTimeoutException) {
+            val shown = rule.onAllNodesWithTag("symbol-variant", true).fetchSemanticsNodes()
+                .joinToString { node -> node.config[androidx.compose.ui.semantics.SemanticsProperties.Text]?.joinToString().orEmpty() }
+            val rowInput = rule.onAllNodesWithTag("symbol-row-input", true).fetchSemanticsNodes()
+                .joinToString { it.config[androidx.compose.ui.semantics.SemanticsProperties.Disabled]?.toString() ?: "enabled" }
+            throw AssertionError("等不到「${variant.label}」：symbol-variant=$shown, symbol-row-input=$rowInput", e)
+        }
     }
 
     @Test fun switchesPickTheLayoutAndEditsStayInIt() {
         val app = rule.activity
         SettingsPreferences.getPrefsPublic(app).edit().clear().commit()
+        // 显式落一次默认开关，避免同一 fork 里前序用例的偏好静态缓存把初始变体带偏。
+        SettingsPreferences.setNumberRowEnabled(app, false)
+        SettingsPreferences.setSwipeUpHintsEnabled(app, true)
+        SettingsPreferences.setSwipeDownHintsEnabled(app, true)
         KeysConfigHelper.loadConfig(app)
         rule.setContent {
             MaterialTheme {

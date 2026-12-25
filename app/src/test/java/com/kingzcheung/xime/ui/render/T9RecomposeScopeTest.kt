@@ -29,8 +29,9 @@ import org.robolectric.annotation.GraphicsMode
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * 九键每按一个数字只应重组候选栏和左栏，九键键区（T9KeyboardContent）只在 0 键在「0」和「下一项」之间切换时重组。
- * 用 Compose 的组合追踪数 T9KeyboardContent 本身被执行了几次。0 键所在的右列拆成了 T9ActionColumn（R8 寄存器），一起算。
+ * 九键每按一个数字只应重组候选栏和左栏，九键键区（T9KeyboardContent / T9ActionColumn）不跟着重组。
+ * 12-23 起 0 键不再在「0」和「下一项」之间切换，候选变化时键区完全不需要重组。
+ * 用 Compose 的组合追踪数它们被执行了几次。
  */
 @OptIn(InternalComposeTracingApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -56,7 +57,7 @@ class T9RecomposeScopeTest {
         })
     }
 
-    @Test fun typingDigitsRecomposesTheKeypadOnlyWhenZeroKeyChanges() {
+    @Test fun typingDigitsDoesNotRecomposeTheKeypad() {
         AppFonts.initialize(rule.activity.application)
         Composer.setTracer(tracer)
         val controller = mock<T9InputController> {
@@ -73,33 +74,21 @@ class T9RecomposeScopeTest {
         assertTrue("组合追踪没有记到九键键区，测试本身失效", contentRuns.get() > 0)
         rule.onNodeWithContentDescription("下一项", true).assertDoesNotExist()
 
-        // 第一个数字：0 键变「下一项」，键区要重组。
+        // 候选状态变了（打字、接着打、删空）：键区不重组。
         contentRuns.set(0)
-        rule.runOnIdle {
-            candidate.value = CandidateState(inputText = "9", preeditText = "w", isComposing = true,
-                candidates = listOf("我", "为", "无"), engineRevision = 1)
-        }
-        rule.waitForIdle()
-        rule.onNodeWithContentDescription("下一项", true).assertIsDisplayed()
-        assertTrue(contentRuns.get() >= 1)
-
-        // 接着打：0 键不变，键区不重组。
-        contentRuns.set(0)
-        listOf("94", "946", "9464").forEachIndexed { i, digits ->
-            rule.runOnIdle {
-                candidate.value = CandidateState(inputText = digits, preeditText = digits, isComposing = true,
-                    candidates = listOf("我", "为", "无"), engineRevision = 2L + i)
-            }
+        listOf(
+            CandidateState(inputText = "9", preeditText = "w", isComposing = true,
+                candidates = listOf("我", "为", "无"), engineRevision = 1),
+            CandidateState(inputText = "94", preeditText = "94", isComposing = true,
+                candidates = listOf("我", "为", "无"), engineRevision = 2),
+            CandidateState(inputText = "946", preeditText = "946", isComposing = true,
+                candidates = listOf("我", "为", "无"), engineRevision = 3),
+            CandidateState(),
+        ).forEach { state ->
+            rule.runOnIdle { candidate.value = state }
             rule.waitForIdle()
         }
-        assertEquals(0, contentRuns.get())
-        rule.onNodeWithContentDescription("下一项", true).assertIsDisplayed()
-
-        // 删空：0 键变回「0」，键区要重组。
-        contentRuns.set(0)
-        rule.runOnIdle { candidate.value = CandidateState() }
-        rule.waitForIdle()
+        assertEquals("候选变化不该重组九键键区", 0, contentRuns.get())
         rule.onNodeWithContentDescription("下一项", true).assertDoesNotExist()
-        assertTrue(contentRuns.get() >= 1)
     }
 }

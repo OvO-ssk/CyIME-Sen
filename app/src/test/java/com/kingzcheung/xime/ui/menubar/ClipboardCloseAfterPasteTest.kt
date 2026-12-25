@@ -66,6 +66,8 @@ class ClipboardCloseAfterPasteTest {
                             onAddQuick = {}, onPinsChange = {}, onRemove = {}, onPhotoAccess = {}, onPick = {},
                             onSystemPaste = {}, onShare = { _, _ -> }, onPullRemote = null,
                             closeAfterPaste = on, onCloseAfterPasteChange = { on = it; changes += it },
+                            // 「更多操作」不在默认快捷条里，这里显式放上它来测菜单本身。
+                            bar1Actions = listOf(ClipboardQuickBarConfig.BAR1_MORE),
                             modifier = Modifier.testTag(if (dark) "dark" else "light"))
                     }
                 }
@@ -96,7 +98,8 @@ class ClipboardCloseAfterPasteTest {
                     onBack = {}, onQuickSend = {}, onSelectText = {}, onSelectImage = {}, onSplit = { _, _ -> },
                     onAddQuick = {}, onPinsChange = {}, onRemove = {}, onPhotoAccess = {}, onPick = {},
                     onSystemPaste = {}, onShare = { _, _ -> }, onPullRemote = null,
-                    onOpenSettings = { opened++ })
+                    onOpenSettings = { opened++ },
+                    bar1Actions = listOf(ClipboardQuickBarConfig.BAR1_MORE))
             }
         }
         rule.onAllNodesWithTag("clipboard-more")[0].performClick()

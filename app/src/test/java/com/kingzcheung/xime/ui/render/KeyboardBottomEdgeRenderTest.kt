@@ -44,6 +44,8 @@ import com.kingzcheung.xime.service.fixedKeyboardTopPx
 import com.kingzcheung.xime.settings.KeysConfigHelper
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.ui.keyboard.AppFonts
+import com.kingzcheung.xime.ui.keyboard.FLOATING_TOP_DRAG_HEIGHT_DP
+import com.kingzcheung.xime.ui.keyboard.FLOATING_TOP_DRAG_NUDGE_DP
 import com.kingzcheung.xime.ui.keyboard.KeyboardCallbacks
 import com.kingzcheung.xime.ui.keyboard.KeyboardDispatchAction
 import com.kingzcheung.xime.ui.keyboard.KeyboardView
@@ -676,26 +678,22 @@ class KeyboardBottomEdgeRenderTest {
             val key = rule.onNodeWithTag(tag, true)
             val bounds = key.fetchSemanticsNode().boundsInRoot
             val bar = rule.onNodeWithTag("floating-drag-bar", true).fetchSemanticsNode().boundsInRoot
-            assertTrue("$id key=$bounds drag=$bar", bounds.bottom <= bar.top + 1f)
+            val card = rule.onNodeWithTag("floating-keyboard-card", true).fetchSemanticsNode().boundsInRoot
+            // 拖动条统一在卡片顶部正中，不压在键区上。
+            assertTrue("$id drag bar top=$bar card=$card", bar.top <= card.top + 1f)
+            assertTrue("$id drag bar=$bar key=$bounds", bar.bottom <= bounds.top + 1f)
             assertDragIndicatorCentered(id, 16)
-            if (tag == "qwerty-enter-key") {
-                pressed.clear()
-                key.performTouchInput { click(Offset(center.x, height - 2f)) }
-                rule.runOnIdle { assertEquals(listOf("enter"), pressed) }
-            } else {
-                pressed.clear()
-                val host = rule.onNodeWithTag("float-host", true)
-                val origin = host.fetchSemanticsNode().boundsInRoot.topLeft
-                host.performTouchInput { click(Offset(bar.center.x - origin.x, bar.top - origin.y - 10f)) }
-                rule.runOnIdle { assertEquals(listOf("space"), pressed) }
-            }
+            // 底排按键下沿仍然点得到（不被底部区域或圆角吞掉）。
+            pressed.clear()
+            key.performTouchInput { click(Offset(center.x, height - 2f)) }
+            rule.runOnIdle { assertEquals(listOf(if (tag == "qwerty-enter-key") "enter" else "0"), pressed) }
         }
         save("floating-bottom-hit-areas", "float-host")
     }
 
     /** 平板尺寸的悬浮键盘：短横条在卡片顶上正中，底栏照样留着键区下面那圈底色。 */
     @Config(qualifiers = "sw800dp-w1280dp-h800dp-mdpi")
-    @Test fun floatingDragIndicatorSitsMidwayBelowTheKeysOnTablet() {
+    @Test fun floatingDragIndicatorSitsAtTopCenterOnTablet() {
         val app = rule.activity.application
         KeysConfigHelper.loadConfig(app)
         KeyboardThemes.initFromConfig(app)
@@ -731,9 +729,13 @@ class KeyboardBottomEdgeRenderTest {
         val hit = rule.onNodeWithTag("floating-drag-bar", true).fetchSemanticsNode().boundsInWindow
         val keyTag = if (id == "t9_pinyin") "t9-enter-key" else "qwerty-enter-key"
         val key = rule.onNodeWithTag(keyTag, true).fetchSemanticsNode().boundsInWindow
+        val density = rule.density.density
+        // 顶部拖动区高 18dp、再上移 5dp：上半截被卡片顶裁掉，语义 bounds 从卡片顶起；横条中心在卡片顶下 4dp。
         assertEquals("$id footer top", card.top, footer.top, 1f)
         assertEquals("$id indicator centre x", card.center.x, indicator.center.x, 1f)
-        assertEquals("$id indicator centre y", footer.center.y, indicator.center.y, 1f)
+        assertEquals("$id indicator centre y",
+            card.top + (FLOATING_TOP_DRAG_HEIGHT_DP / 2f - FLOATING_TOP_DRAG_NUDGE_DP) * density,
+            indicator.center.y, 1.5f)
         assertEquals("$id drag bar top", card.top, hit.top, 1f)
         assertTrue("$id drag bar stays above the keys", hit.bottom <= key.top + 1f)
         // 底色只铺键区下面那段，不和键区背景叠：玻璃时叠两层会多一条更亮的横条（11-19）。

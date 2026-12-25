@@ -160,11 +160,12 @@ class T9MergeZeroEnterTest {
         assertEquals("反转后上滑打 0", listOf("0"), keys)
     }
 
-    @Test fun noZeroWhileChoosingCandidates() {
+    @Test fun zeroWhileChoosingCandidates() {
         candidate.value = CandidateState(candidates = listOf("你好"), inputText = "64", preeditText = "ni", isComposing = true)
         show(KeyboardInputPreferences(t9MergeZeroIntoEnter = true))
         pullEnter()
-        assertTrue("打字选词时滑了不打 0：$keys", "0" !in keys)
+        // 12-23 起 0 键不再有「下一项」：选词时滑回车照旧打 0。
+        assertEquals(listOf("0"), keys)
     }
 
     @Test fun noZeroWhenCornerSymbolInputOff() {

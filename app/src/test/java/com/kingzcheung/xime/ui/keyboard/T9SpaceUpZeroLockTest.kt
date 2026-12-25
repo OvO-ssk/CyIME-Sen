@@ -55,7 +55,10 @@ class T9SpaceUpZeroLockTest {
     }
 
     @Test fun subtitleFollowsMergedZero() {
-        assertTrue(t9SpaceUpZeroSubtitle(false).contains("→"))
-        assertFalse(t9SpaceUpZeroSubtitle(true).contains("→"))
+        // 合并回车时只写「空格上滑打 0」；不合并时再说明 0 键变成［delete］键。
+        assertTrue(t9SpaceUpZeroSubtitle(true).contains("打 0"))
+        assertFalse(t9SpaceUpZeroSubtitle(true).contains("delete"))
+        assertTrue(t9SpaceUpZeroSubtitle(false).contains("打 0"))
+        assertTrue(t9SpaceUpZeroSubtitle(false).contains("delete"))
     }
 }

@@ -245,6 +245,7 @@ class SetupGuideEffectGateTest {
             SettingsPreferences.KEY_SHOW_CANDIDATE_CANCEL_BUTTON to LiveAt("ui/keyboard/CandidateBar.kt", "KEY_SHOW_CANDIDATE_CANCEL_BUTTON", true),
             SettingsPreferences.KEY_CANDIDATE_CLOSE_ON_RIGHT to LiveAt("ui/keyboard/CandidateBar.kt", "KEY_CANDIDATE_CLOSE_ON_RIGHT", true),
             SettingsPreferences.KEY_CANDIDATE_RIGHT_HIDES to LiveAt("ui/keyboard/CandidateBar.kt", "KEY_CANDIDATE_RIGHT_HIDES", true),
+            SettingsPreferences.KEY_CANDIDATE_RIGHT_MIXED to LiveAt("ui/keyboard/CandidateBar.kt", "KEY_CANDIDATE_RIGHT_MIXED", true),
             "candidate_text_size" to LiveAt("ui/keyboard/CandidateCommentVisibility.kt", "\"candidate_text_size\"", true),
             "sound_enabled" to LiveAt("service/FeedbackManager.kt", "\"sound_enabled\"", true),
             "haptic_mode" to LiveAt("service/FeedbackManager.kt", "\"haptic_mode\"", true),

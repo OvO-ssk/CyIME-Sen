@@ -62,6 +62,8 @@ class ClipboardFeedbackTest {
                             onShare = { _, _ -> },
                             onPullRemote = null,
                             onFeedback = { feedbacks++ },
+                            // 「更多操作」不在默认快捷条里，这里显式放上它来测按钮的按键反馈。
+                            bar1Actions = listOf(ClipboardQuickBarConfig.BAR1_MORE),
                         )
                     }
                 }

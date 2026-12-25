@@ -117,7 +117,10 @@ class KeyboardSurfaceConsistencyTest {
                 // 编码不显示在候选栏时只留辅助码状态（辅 …）。
                 "extractTrailingAuxCodeLabel(it.preeditText)"),
             // 按住 !@# 点删除：只判断是不是还在打字，不是显示。
-            "T9KeyboardLayout.kt" to listOf("it.isComposing || it.inputText.isNotEmpty() || it.preeditText.isNotEmpty()"),
+            "T9KeyboardLayout.kt" to listOf(
+                "it.isComposing || it.inputText.isNotEmpty() || it.preeditText.isNotEmpty()",
+                "cs.isComposing || cs.inputText.isNotEmpty() || cs.preeditText.isNotEmpty() ||",
+            ),
         )
         val raw = Regex("""\.preeditText\b""")
         val found = (uiFiles() + File(root, "service/XimeInputMethodService.kt")).flatMap { file ->

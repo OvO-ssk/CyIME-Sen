@@ -17,7 +17,6 @@ import com.kingzcheung.xime.settings.KeysConfigHelper
 import com.kingzcheung.xime.viewmodel.KeyboardUiState
 import com.kingzcheung.xime.viewmodel.KeyboardViewModel
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -78,8 +77,8 @@ class CommaSplitSwipeTest {
         assertEquals(listOf("'"), keys)
         keys.clear()
         swipeDownOnComma(down = false)
-        assertEquals(1, keys.size)
-        assertTrue(keys.single(), keys.single().startsWith("commit:"))
+        // 全角中文标点走 onKeyPress 直接上屏（commitPunctuation），没有 commit: 前缀。
+        assertEquals(listOf("。"), keys)
     }
 
     @Test fun fullPinyinLongPressCorners() {
