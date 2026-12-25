@@ -856,9 +856,28 @@ internal fun ClipboardBoardView(
             val all = buildList {
                 add(ClipboardQuickAction(Icons.Default.ContentCut, "分词", "clipboard-quick-split",
                     configId = ClipboardQuickBarConfig.BAR2_SPLIT) { onSplit(text, id) })
-                if (!card.item.sensitive) onTranslateText?.let { translate ->
-                    add(ClipboardQuickAction(Icons.Default.Translate, "翻译", "clipboard-quick-translate",
-                        configId = ClipboardQuickBarConfig.BAR2_TRANSLATE) { translate(text) })
+                if (card.item.sensitive) {
+                    // 12-05 去掉文字长按菜单后，记下的密码仍要能按需显示。
+                    val shown = card.key in revealed
+                    add(ClipboardQuickAction(if (shown) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                        if (shown) "隐藏" else "显示", "clipboard-quick-reveal",
+                        configId = ClipboardQuickBarConfig.BAR2_REVEAL) {
+                        revealed = if (shown) revealed - card.key else revealed + card.key
+                    })
+                } else {
+                    onTranslateText?.let { translate ->
+                        add(ClipboardQuickAction(Icons.Default.Translate, "翻译", "clipboard-quick-translate",
+                            configId = ClipboardQuickBarConfig.BAR2_TRANSLATE) { translate(text); expandedKey = null })
+                    }
+                    // 朗读走全应用共用的系统 TTS 入口；正在读这一条时变成「停止朗读」。
+                    val reading = speakingKey == card.key
+                    add(ClipboardQuickAction(if (reading) Icons.Default.Stop else Icons.AutoMirrored.Filled.VolumeUp,
+                        if (reading) "停止朗读" else "朗读", "clipboard-quick-speak",
+                        configId = ClipboardQuickBarConfig.BAR2_SPEAK) {
+                        if (reading) speaker.stop(SpeechSource.CLIPBOARD)
+                        else AppSpeech.speakForUser(appContext, SpeechRequest(card.item.text, SpeechSource.CLIPBOARD, tag = card.key))
+                        expandedKey = null
+                    })
                 }
                 if (favoriteGroupId != null) {
                     add(ClipboardQuickAction(Icons.Default.Star, if (favorite) "取消收藏" else "收藏", "clipboard-quick-favorite",

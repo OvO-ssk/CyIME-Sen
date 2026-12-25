@@ -775,7 +775,9 @@ internal fun rememberImeKeyboardCallbacks(
                 onFloatingIdleDim = { dimmed ->
                     val s = service.uiState.value
                     if (s.isFloatingMode && !s.showKeyboardResize) {
-                        val base = SettingsPreferences.getKeyboardOpacity(service)
+                        val isLandscape = service.resources.configuration.screenWidthDp >
+                            service.resources.configuration.screenHeightDp
+                        val base = SettingsPreferences.getKeyboardOpacity(service, s.isFloatingMode, isLandscape)
                         val target = if (dimmed) minOf(base, base * SettingsPreferences.floatingAutoOpacity(service))
                             .coerceIn(0.15f, 1f) else base
                         if (kotlin.math.abs(s.keyboardOpacity - target) > 0.001f) {

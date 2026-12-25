@@ -1704,6 +1704,13 @@ fun KeyboardLayout(
                             val commaCell = commaPeriod.first
                             val commaTail = commaPeriod.second
                             if (sixKeyBottom && commaCell != null && commaTail != null) {
+                                // （，。）键长按弹常用标点快捷条（原右侧句号键的功能，12-13 底排并成六键后挪到这里）。
+                                val periodMenu = KeyLongPressCatalog.bottomPunctuationMenu(
+                                    primary = commaTail.primary,
+                                    alternate = commaTail.alternate,
+                                    rightSide = true,
+                                    asciiMode = directEnglishPunct,
+                                )
                                 CompositionLocalProvider(LocalKeyboardPunctuation provides null) {
                                     SwipeableKeyButton(
                                         layoutMode = KeysConfigHelper.getButtonLayout(isAsciiMode),
@@ -1723,6 +1730,12 @@ fun KeyboardLayout(
                                         onSwipeStateChange = { state, bounds -> processSwipeState(state, bounds) },
                                         onPress = { onKeyPressDown?.invoke(commaCell.primary) },
                                         onRelease = { onKeyRelease?.invoke(commaCell.primary) },
+                                        onLongPressSelect = { label -> commitPunctuation(label) },
+                                        longPressItems = periodMenu.items,
+                                        longPressCenterItems = periodMenu.centerItems,
+                                        longPressFixedOrder = true,
+                                        longPressMenuFirst = true,
+                                        longPressTimeoutMillis = bottomPrefs.symbolLongPressMs,
                                         shadowEnabled = shadowEnabled,
                                         shadowElevation = shadowElevation,
                                         shadowShapeRadius = shadowShapeRadius,

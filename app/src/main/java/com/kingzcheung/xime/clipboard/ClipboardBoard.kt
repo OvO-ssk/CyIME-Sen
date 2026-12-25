@@ -116,7 +116,30 @@ private fun blankEmails(text: String): String {
     return out.toString()
 }
 
-internal fun containsAddress(text: String): Boolean = addressPattern.containsMatchIn(text)
+internal fun containsAddress(text: String): Boolean {
+    // 先扫一遍确认有地址关键字再跑正则：「市省」重复十万字这种没有关键字的长文，
+    // 正则会在每个字上试 30 字跨度，实测约 1 秒，卡主线程。这里只做必要条件，
+    // 真匹配的判定照旧交给 addressPattern。
+    var prefecture = false
+    var province = false
+    var ward = false
+    var road = false
+    var numberSign = false
+    var block = false
+    for (c in text) when (c) {
+        '〒' -> return addressPattern.containsMatchIn(text)
+        '都', '道', '府', '県' -> prefecture = true
+        '省', '县' -> province = true
+        '市' -> { province = true; ward = true }
+        '区' -> { province = true; ward = true }
+        '町', '村' -> ward = true
+        '路', '街', '巷', '弄' -> road = true
+        '号' -> numberSign = true
+        '丁', '番' -> block = true
+    }
+    if (!(prefecture && ward || province && (road || numberSign) || block)) return false
+    return addressPattern.containsMatchIn(text)
+}
 
 internal fun clipboardMatches(card: ClipboardCard, filter: ClipboardFilter): Boolean {
     if (filter == ClipboardFilter.ALL) return true

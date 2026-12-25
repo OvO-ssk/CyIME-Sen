@@ -2,6 +2,7 @@ package com.kingzcheung.xime.ui.menubar
 
 import android.content.SharedPreferences
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.Close
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VerticalAlignTop
 import androidx.compose.ui.graphics.vector.ImageVector
 
@@ -62,6 +64,9 @@ internal object ClipboardQuickBarConfig {
     const val BAR2_DELETE = "delete"
     const val BAR2_GROUP = "group"
     const val BAR2_COPY = "copy"
+    /** 12-05 移除文字长按菜单后，朗读与密码显示改由展开条提供（用户 12-18 的朗读入口）。 */
+    const val BAR2_SPEAK = "speak"
+    const val BAR2_REVEAL = "reveal"
 
     private const val KEY_BAR1 = "quick_bar1"
     private const val KEY_BAR2 = "quick_bar2"
@@ -94,6 +99,8 @@ internal object ClipboardQuickBarConfig {
         ClipboardBarAction(BAR2_DELETE, "删除", Icons.Default.DeleteOutline, 2),
         ClipboardBarAction(BAR2_GROUP, "分组", Icons.Default.Folder, 2),
         ClipboardBarAction(BAR2_COPY, "复制", Icons.Default.ContentCopy, 2),
+        ClipboardBarAction(BAR2_SPEAK, "朗读", Icons.AutoMirrored.Filled.VolumeUp, 2),
+        ClipboardBarAction(BAR2_REVEAL, "显示", Icons.Default.Visibility, 2),
     )
 
     // 默认值 = 用户 12-10 定下的那套（设置页里现在就长这样）：底部锁定、搜索、新增固定、回到顶部；
