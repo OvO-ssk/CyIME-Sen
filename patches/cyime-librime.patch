@@ -712,7 +712,7 @@ diff --git a/src/rime/dict/corrector.cc b/src/rime/dict/corrector.cc
  #include <rime/schema.h>
  #include <rime/service.h>
  #include <rime/ticket.h>
-@@ -243,12 +246,87 @@
+@@ -243,12 +246,90 @@
  EditDistanceCorrector::EditDistanceCorrector(const path& file_path)
      : Prism(file_path) {}
  
@@ -790,6 +790,9 @@ diff --git a/src/rime/dict/corrector.cc b/src/rime/dict/corrector.cc
 +  // Nine keys (digit neighbours) search there too: a sentence runs past 32 digits within a few words, and a row that
 +  // lost its corrections when the input grew made the joint decoder build the whole sentence again on every key.
 +  const bool digits = !merged_neighbors_.empty() && merged_neighbors_[0] >= '2' && merged_neighbors_[0] <= '9';
++  // Nine keys: a single digit is not a slip to correct. One key has no context to guess from, and with digit
++  // neighbours on it read its neighbour instead: typing 5 alone offered 2's vowel (a / 啊) ahead of 5's own words.
++  if (digits && whole_key.size() < 2) return;
 +  if (far_from_end && !stray_initials_ && !digits) return;
 +  const string key = far_from_end ? whole_key.substr(0, 16) : whole_key;
 +  const auto& adjacent = engine_ ? neighbors_ : keyboard_map;
@@ -802,7 +805,7 @@ diff --git a/src/rime/dict/corrector.cc b/src/rime/dict/corrector.cc
  
    using record = struct {
      size_t node_pos;
-@@ -258,17 +336,46 @@
+@@ -258,17 +339,46 @@
    };
  
    std::queue<record> queue;
@@ -852,7 +855,7 @@ diff --git a/src/rime/dict/corrector.cc b/src/rime/dict/corrector.cc
      std::swap(ch, exchange);
  
      if (val == -2)
-@@ -279,9 +386,10 @@
+@@ -279,9 +389,10 @@
      if (rec.idx < key.size()) {
        queue.push({rec.node_pos, rec.idx, rec.distance, key[rec.idx]});
        if (rec.distance < threshold) {
@@ -864,7 +867,7 @@ diff --git a/src/rime/dict/corrector.cc b/src/rime/dict/corrector.cc
        }
      }
    }
-@@ -299,6 +407,40 @@
+@@ -299,6 +410,40 @@
            {"corrector", "", ".correction.bin"})) {}
  
  Corrector* CorrectorComponent::Create(const Ticket& ticket) noexcept {
