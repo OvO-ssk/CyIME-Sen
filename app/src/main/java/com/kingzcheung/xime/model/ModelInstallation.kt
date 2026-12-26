@@ -61,12 +61,23 @@ internal class ModelInstallGuard {
 
 internal fun modelDownloadFile(directory: File, name: String): File {
     val root = directory.canonicalFile
-    val file = File(root, name).canonicalFile
-    if (name.isBlank() || name.startsWith('/') || name.startsWith('\\') ||
-        Regex("^[A-Za-z]:").containsMatchIn(name) || file == root || !file.toPath().startsWith(root.toPath())) {
-        throw IOException("模型文件路径超出下载目录")
+    val absolute = name.isBlank() || name.startsWith('/') || name.startsWith('\\') ||
+        Regex("^[A-Za-z]:").containsMatchIn(name)
+    val traverses = name.split('/', '\\').any { it == ".." }
+    if (!absolute && !traverses) {
+        val file = File(root, name).canonicalFile
+        if (file != root && file.toPath().startsWith(root.toPath())) return file
+        // 12-25 体积优化：MIUI 的 SELinux 禁止私有目录硬链接时，rime/ 下的模型文件会换成指向
+        // 同应用 models/ 目录的符号链接（省约 25 MB）。canonicalFile 会解析到 root 之外，
+        // 这类链接要当成合法模型文件：词法上仍是 root 的直接子路径、目标也在本应用 files/ 内，
+        // 内容由调用方按 SHA-256 校验，不能当成路径穿越抛异常把模型页打崩。
+        val lexical = File(root, name)
+        val appFiles = generateSequence(root) { it.parentFile }.firstOrNull { it.name == "files" }
+        if (appFiles != null && lexical.canonicalFile.toPath().startsWith(appFiles.canonicalFile.toPath())) {
+            return lexical
+        }
     }
-    return file
+    throw IOException("模型文件路径超出下载目录")
 }
 
 internal fun verifyModelDigest(file: File, expected: String) {

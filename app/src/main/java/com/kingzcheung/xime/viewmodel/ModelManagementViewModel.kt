@@ -110,12 +110,13 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
             MarketVersionStore.getAllModelVersions(context)
         }
         val items = allModels.map { model ->
+            // 单个模型的目录里有损坏或异常文件时，只当作「未安装」，不能让整个模型页的协程崩掉。
             val downloaded = withContext(Dispatchers.IO) {
-                ModelManager.isModelDownloaded(context, model)
+                runCatching { ModelManager.isModelDownloaded(context, model) }.getOrDefault(false)
             }
             val size = if (downloaded) {
                 withContext(Dispatchers.IO) {
-                    ModelManager.getModelSizeOnDisk(context, model.id)
+                    runCatching { ModelManager.getModelSizeOnDisk(context, model.id) }.getOrDefault(0L)
                 }
             } else 0L
             ModelItemState(
@@ -123,10 +124,10 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                 isDownloaded = downloaded,
                 diskSize = size,
                 unknownFiles = if (downloaded) emptyList() else withContext(Dispatchers.IO) {
-                    ModelManager.unknownRuntimeFiles(context, model)
+                    runCatching { ModelManager.unknownRuntimeFiles(context, model) }.getOrDefault(emptyList())
                 },
                 installedVersion = if (downloaded) withContext(Dispatchers.IO) {
-                    ModelManager.installedVersionOf(context, model)?.version
+                    runCatching { ModelManager.installedVersionOf(context, model)?.version }.getOrNull()
                 } ?: versions[model.id] else null,
                 downloadState = ModelManager.downloadStates.value[model.id]
                     ?.takeUnless { it is ModelDownloadState.Complete } ?: ModelDownloadState.Idle,

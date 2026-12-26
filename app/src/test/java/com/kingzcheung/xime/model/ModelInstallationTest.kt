@@ -47,6 +47,20 @@ class ModelInstallationTest {
         assertEquals(File(root, "sub/weights.onnx").canonicalFile, modelDownloadFile(root, "sub/weights.onnx"))
     }
 
+    @Test fun symlinkInsideTheSameAppDataDirectoryIsAccepted() {
+        val appFiles = temporary.newFolder("files")
+        val source = File(appFiles, "models/t9-ngram-lite").apply { mkdirs() }
+        val stored = File(source, "t9_ngram.lm").apply { writeText("model-data") }
+        val runtime = File(appFiles, "rime").apply { mkdirs() }
+        val linked = File(runtime, "t9_ngram.lm")
+        runCatching { java.nio.file.Files.createSymbolicLink(linked.toPath(), stored.toPath()) }
+            .onFailure { org.junit.Assume.assumeNoException("系统不允许创建符号链接", it) }
+
+        assertEquals(linked, modelDownloadFile(runtime, "t9_ngram.lm"))
+        val version = ModelVersion(version = "v1", files = listOf(ModelFile("t9_ngram.lm", "", sizeBytes = 10)))
+        assertTrue(hasDownloadedModelFiles(runtime, version))
+    }
+
     @Test fun originalMarketArchiveAndFileChecksumsAreRead() {
         val index = """
             models:
