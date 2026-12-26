@@ -96,6 +96,8 @@ private fun actionIcon(id: String) = when (id) {
     "clipboard" -> Icons.AutoMirrored.Outlined.Assignment
     "undo" -> Icons.AutoMirrored.Outlined.Undo
     "home" -> Icons.Outlined.VerticalAlignTop
+    "select_all_copy" -> Icons.Outlined.CopyAll
+    "select_all_cut" -> Icons.Outlined.ContentCut
     else -> Icons.Outlined.VerticalAlignBottom
 }
 

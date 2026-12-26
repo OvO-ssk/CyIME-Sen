@@ -688,7 +688,7 @@ private fun FreeGestureRow(direction: String, binding: String, expanded: Boolean
 
 /** 动作分两组：撤销到粘贴这几个编辑动作一组，其余一组。中间一条细线隔开，不另起组名。 */
 private fun swipeActionGroups(): List<Map<String, String>> {
-    val editActions = setOf("undo", "select_all", "copy", "cut", "paste")
+    val editActions = setOf("undo", "select_all", "copy", "cut", "paste", "select_all_copy", "select_all_cut")
     return listOf(LetterSwipeBindings.actions.filterKeys { it in editActions },
         LetterSwipeBindings.actions.filterKeys { it !in editActions })
 }

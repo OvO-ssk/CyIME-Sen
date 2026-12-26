@@ -677,7 +677,8 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
     // 以前全选/复制/剪切/粘贴/撤销直接作用于当前连接，排在前面的扩选还没执行就剪了旧选区）。
     internal fun handleToolbarEditingAction(action: String) {
         if (service.currentInputConnection == null) return
-        if (action != "select_all") selectAllGuard.cancel()
+        val selectsAll = action == "select_all" || action == "select_all_copy" || action == "select_all_cut"
+        if (!selectsAll) selectAllGuard.cancel()
         // 编辑面板长按段尾/段首（11-30）：发真的 Tab / Shift+Tab 键，由输入框自己决定是缩进、补全还是跳到下一格。
         EditorTabKey.backwardFor(action)?.let { backward ->
             val target = service.uiState.value.inputTarget
@@ -708,6 +709,11 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
             "select_all" -> editCursor { selectAllGuard.selectAll(it) }
             "copy" -> editCursor { copySelection(it) }
             "cut" -> editCursor { cutSelection(it) }
+            "select_all_copy", "select_all_cut" -> editCursor { connection ->
+                selectAllGuard.selectAll(connection)
+                selectAllGuard.cancel()
+                if (action == "select_all_copy") copySelection(connection) else cutSelection(connection)
+            }
             "paste", "paste_plain" -> editCursor { pasteClipboard(it, plain = action == "paste_plain") }
             "select_begin" -> editCursor { editorCursor.beginSelection(it) }
             "select_end" -> editCursor(finishComposition = false) { editorCursor.endSelection(it) }

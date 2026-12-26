@@ -3,6 +3,7 @@ package com.kingzcheung.xime.rime
 import com.kingzcheung.xime.util.FileLogger
 import com.kingzcheung.xime.util.InputLatencyTrace
 import com.kingzcheung.xime.service.KeyLatencyProbe
+import com.kingzcheung.xime.service.OmissionPause
 import com.kingzcheung.xime.settings.NineKeyFuzzyReadings
 import android.os.Handler
 import android.os.Looper
@@ -166,8 +167,23 @@ class T9InputController(
     private fun enqueue(kind: String = "t9-other", block: suspend CoroutineScope.() -> Unit): kotlinx.coroutines.Job? {
         synchronized(enqueueLock) {
             if (closed) return null
+            // 有新输入进来时撤掉尚未执行的补算：它排在单线程 FIFO 队列里，
+            // 连续快按（例如连点 5 或 7）时会挡住后面的数字键。
+            if (kind != "t9-refine") cancelPendingRefinement()
             return commands.submit(kind = kind) { if (!closed) block() }
         }
+    }
+
+    @Volatile private var refinementJob: kotlinx.coroutines.Job? = null
+    private var refinementPoll: Runnable? = null
+    private val refinementPause = OmissionPause()
+
+    /** 只在 enqueueLock 内调用；移除待发的轮询并取消尚未开始/正在排队的补算任务。 */
+    private fun cancelPendingRefinement() {
+        refinementJob?.cancel()
+        refinementJob = null
+        refinementPoll?.let(mainHandler::removeCallbacks)
+        refinementPoll = null
     }
 
     private fun enqueueInput(kind: String = "t9-other", block: suspend CoroutineScope.(Long, Long) -> Unit): kotlinx.coroutines.Job? {
@@ -319,38 +335,59 @@ class T9InputController(
         }
     }
 
-    private var refinementPoll: Runnable? = null
     private fun rawDigitsForSpelling(input: String, panel: LeftPanelInfo) =
         input.length in 6..32 && panel.selectedPinyin.isEmpty() && !panel.leftLocked &&
-            input.all { it in '2'..'9' }
+            input.all { it in '2'..'9' } && !hasLongRepeatedDigit(input)
+
+    /** 连续按同一个键（555555、777777…）不可能拼出合法拼音，跳过补算，别让它堵住后续按键。 */
+    internal fun hasLongRepeatedDigit(input: String): Boolean {
+        var run = 1
+        for (i in 1 until input.length) {
+            run = if (input[i] == input[i - 1]) run + 1 else 1
+            if (run >= 4) return true
+        }
+        return false
+    }
 
     private fun scheduleRefinement(revision: Long, generation: Long, admission: Long, epoch: Long,
                                    data: T9RefreshData, attempt: Int = 0) {
-        refinementPoll?.let(mainHandler::removeCallbacks)
+        synchronized(enqueueLock) { refinementPoll?.let(mainHandler::removeCallbacks) }
         if (attempt >= 40 || !accepts(admission, epoch) || generation != uiGeneration.get()) return
         val ownerContext = captureInputContext()
         val poll = Runnable {
-            if (!accepts(admission, epoch) || generation != uiGeneration.get()) return@Runnable
-            enqueue("t9-refine") {
-                kotlinx.coroutines.withContext(ownerContext + commandValidity(admission, epoch)) {
-                    if (!accepts(admission, epoch) || generation != uiGeneration.get() || !rimeEngine.isCandidateRevisionCurrent(revision)) return@withContext
-                    val state = rimeEngine.t9RefinementState()
-                    if (state == 1) {
-                        mainHandler.post { scheduleRefinement(revision, generation, admission, epoch, data, attempt + 1) }
-                        return@withContext
-                    }
-                    val ranked = if (state == 2) rimeEngine.refineQueuedT9Result(revision) else null
-                    val edited = rawDigitsForSpelling(data.result.inputText, data.panel) &&
-                        rimeEngine.refineOmission(ranked?.engineRevision ?: revision)
-                    if (edited || ranked != null) {
-                        refreshOnBackground(result = if (edited) null else ranked, admission = admission,
-                            epoch = epoch, refineWhenIdle = false)
+            if (!accepts(admission, epoch) || generation != uiGeneration.get() ||
+                queuedT9Keys.get() > 0 || !refinementPause.withinBudget(data.result.inputText.length,
+                    android.os.SystemClock.uptimeMillis())) return@Runnable
+            synchronized(enqueueLock) {
+                if (closed || generation != uiGeneration.get()) return@Runnable
+                refinementJob = enqueue("t9-refine") {
+                    kotlinx.coroutines.withContext(ownerContext + commandValidity(admission, epoch)) {
+                        if (!accepts(admission, epoch) || generation != uiGeneration.get() ||
+                            queuedT9Keys.get() > 0 || !rimeEngine.isCandidateRevisionCurrent(revision)) return@withContext
+                        val state = rimeEngine.t9RefinementState()
+                        if (state == 1) {
+                            mainHandler.post { scheduleRefinement(revision, generation, admission, epoch, data, attempt + 1) }
+                            return@withContext
+                        }
+                        val started = android.os.SystemClock.uptimeMillis()
+                        val ranked = if (state == 2) rimeEngine.refineQueuedT9Result(revision) else null
+                        val edited = rawDigitsForSpelling(data.result.inputText, data.panel) &&
+                            rimeEngine.refineOmission(ranked?.engineRevision ?: revision)
+                        // 补算变慢时按长度档退避，和 26 键停顿补算用同一套预算，避免连续快按越算越堵。
+                        refinementPause.onRefined(data.result.inputText.length,
+                            android.os.SystemClock.uptimeMillis() - started, android.os.SystemClock.uptimeMillis())
+                        if (edited || ranked != null) {
+                            refreshOnBackground(result = if (edited) null else ranked, admission = admission,
+                                epoch = epoch, refineWhenIdle = false)
+                        }
                     }
                 }
             }
         }
-        refinementPoll = poll
-        mainHandler.postDelayed(poll, 100)
+        synchronized(enqueueLock) {
+            refinementPoll = poll
+            mainHandler.postDelayed(poll, 100)
+        }
     }
 
     /** 一次 flush 后取回的全部刷新数据（composition 全量 + 左栏面板 + 首音节候选）。 */
