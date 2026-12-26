@@ -99,6 +99,8 @@ internal fun QwertySymbolEditor(onBack: () -> Unit, initialTarget: String? = nul
     fun back() { if (!busy) onBack() }
     BackHandler { back() }
     LaunchedEffect(english, merged, variant, reload) {
+        // 读配置在 IO 线程；写回页面状态固定在主线程（测试环境里效果协程可能直接在 IO 线程续跑，写状态会触发不了重组）。
+        withContext(Dispatchers.Main.immediate) {
         swipes = if (merged == null) LetterSwipeBindings.load(context, english) else emptyMap()
         loaded = false
         val layouts = withContext(Dispatchers.IO) {
@@ -108,7 +110,7 @@ internal fun QwertySymbolEditor(onBack: () -> Unit, initialTarget: String? = nul
         customLayouts = layouts
         val custom = layouts.firstOrNull { it.id == merged }
         // 正在改的自建布局已经删掉或拆回单字母：回到中文26键。
-        if (merged != null && merged != FOURTEEN && custom == null) { merged = null; return@LaunchedEffect }
+        if (merged != null && merged != FOURTEEN && custom == null) { merged = null; return@withContext }
         // Read the same effective gestures used by the keyboard, including existing YAML overrides.
         values = withContext(Dispatchers.IO) {
             if (merged == FOURTEEN) KeysConfigHelper.fourteenSymbolEditorValues(context)
@@ -125,6 +127,7 @@ internal fun QwertySymbolEditor(onBack: () -> Unit, initialTarget: String? = nul
         versions = withContext(Dispatchers.IO) { QwertySwipeSymbols.versions(context, english) }
         originalValues = values
         loaded = true
+        }
     }
     fun changeTab(nextEnglish: Boolean, nextSide: String?, nextMerged: String? = null) {
         if (nextEnglish == english && nextSide == sideTarget && nextMerged == merged) return

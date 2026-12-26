@@ -77,10 +77,10 @@ class SymbolEditorVariantsRenderTest {
                     }
                 throw AssertionError("等不到「${variant.label}」：symbol-variant=$shown, symbol-row-input=$rowInput\n$workers")
             }
-            // 编辑页在 Dispatchers.IO 里读配置，读完要把 loaded 投回主线程（AndroidUiDispatcher 走 Choreographer 帧）。
-            // Robolectric 的主 Looper 不会自己空转：这里每轮显式推 Compose 帧并空转主线程，投回来的任务才会执行。
-            rule.waitForIdle()
+            // 编辑页在 Dispatchers.IO 读配置、回主线程写 loaded。Robolectric 的主 Looper 不会自己空转：
+            // 这里每轮先空转主线程让状态更新跑起来，再推 Compose 帧触发重组。
             org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            rule.waitForIdle()
             rule.mainClock.advanceTimeByFrame()
             Thread.sleep(10)
         }
