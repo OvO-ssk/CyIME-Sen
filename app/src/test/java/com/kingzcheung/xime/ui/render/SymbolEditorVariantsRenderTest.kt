@@ -17,6 +17,7 @@ import com.kingzcheung.xime.settings.CornerVariant
 import com.kingzcheung.xime.settings.KeysConfigHelper
 import com.kingzcheung.xime.settings.QwertySwipeSymbols
 import com.kingzcheung.xime.settings.SettingsPreferences
+import com.kingzcheung.xime.ui.keyboard.AppFonts
 import com.kingzcheung.xime.ui.settings.QwertySymbolEditor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -55,19 +56,33 @@ class SymbolEditorVariantsRenderTest {
     }
 
     private fun waitForVariant(variant: CornerVariant) {
-        try {
-            rule.waitForIdle()
-            rule.waitUntil(30_000) {
-                rule.onAllNodesWithText(variant.label, substring = true).fetchSemanticsNodes().isNotEmpty() &&
-                    rule.onAllNodesWithTag("symbol-row-input").fetchSemanticsNodes().isNotEmpty() &&
-                    runCatching { rule.onNodeWithTag("symbol-row-input").assertIsEnabled() }.isSuccess
+        fun ready() = rule.onAllNodesWithText(variant.label, substring = true).fetchSemanticsNodes().isNotEmpty() &&
+            rule.onAllNodesWithTag("symbol-row-input").fetchSemanticsNodes().isNotEmpty() &&
+            runCatching { rule.onNodeWithTag("symbol-row-input").assertIsEnabled() }.isSuccess
+        val deadline = System.nanoTime() + 60_000_000_000L
+        rule.waitForIdle()
+        while (!ready()) {
+            if (System.nanoTime() > deadline) {
+                val shown = rule.onAllNodesWithTag("symbol-variant", true).fetchSemanticsNodes()
+                    .joinToString { node -> node.config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString() }
+                val rowInput = rule.onAllNodesWithTag("symbol-row-input", true).fetchSemanticsNodes()
+                    .joinToString { node ->
+                        if (runCatching { node.config[androidx.compose.ui.semantics.SemanticsProperties.Disabled] }.isSuccess) "disabled"
+                        else "enabled"
+                    }
+                val workers = Thread.getAllStackTraces().entries
+                    .filter { "DefaultDispatcher" in it.key.name || "kotlinx.coroutines" in it.key.name }
+                    .joinToString("\n") { (t, st) ->
+                        "${t.name} ${t.state}: " + st.take(8).joinToString(" <- ") { "${it.className}.${it.methodName}:${it.lineNumber}" }
+                    }
+                throw AssertionError("等不到「${variant.label}」：symbol-variant=$shown, symbol-row-input=$rowInput\n$workers")
             }
-        } catch (e: ComposeTimeoutException) {
-            val shown = rule.onAllNodesWithTag("symbol-variant", true).fetchSemanticsNodes()
-                .joinToString { node -> node.config[androidx.compose.ui.semantics.SemanticsProperties.Text]?.joinToString().orEmpty() }
-            val rowInput = rule.onAllNodesWithTag("symbol-row-input", true).fetchSemanticsNodes()
-                .joinToString { it.config[androidx.compose.ui.semantics.SemanticsProperties.Disabled]?.toString() ?: "enabled" }
-            throw AssertionError("等不到「${variant.label}」：symbol-variant=$shown, symbol-row-input=$rowInput", e)
+            // 编辑页在 Dispatchers.IO 里读配置，读完要把 loaded 投回主线程（AndroidUiDispatcher 走 Choreographer 帧）。
+            // Robolectric 的主 Looper 不会自己空转：这里每轮显式推 Compose 帧并空转主线程，投回来的任务才会执行。
+            rule.waitForIdle()
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            rule.mainClock.advanceTimeByFrame()
+            Thread.sleep(10)
         }
     }
 
@@ -78,6 +93,7 @@ class SymbolEditorVariantsRenderTest {
         SettingsPreferences.setNumberRowEnabled(app, false)
         SettingsPreferences.setSwipeUpHintsEnabled(app, true)
         SettingsPreferences.setSwipeDownHintsEnabled(app, true)
+        AppFonts.initialize(app)
         KeysConfigHelper.loadConfig(app)
         rule.setContent {
             MaterialTheme {
