@@ -139,12 +139,44 @@ class ClipboardGroupRenderTest {
         assertEquals(listOf("text:11"), removed)
     }
 
+    /**
+     * #1230：分组是贴在记录上的标签，删掉分组里的记录会把「全部」里的也删掉，多选确认框要先说清楚；
+     * 都不在任何分组的记录不多说。
+     * 单条删除不弹确认（12-10 的规矩），所以这里走多选两条来验提示。
+     */
+    @Test fun deletingAGroupedRecordSaysItAlsoLeavesAll() {
+        val warning = "「全部」里也会删掉；只移出请点「分组」。"
+        val groupState = mutableStateOf(groups.copy(members = mapOf("text:11" to "g1")))
+        rule.setContent { ClipboardGroupTestBoard(360, text, pins, groupState.value, "ALL",
+            remove = { error("确认框还没点确认，不该删：$it") }) }
+        // 多选里有一条在分组里：确认框先说清楚「全部」里也会删掉。
+        rule.onNodeWithTag("clipboard-card:text:11").performTouchInput { longClick() }
+        rule.waitForIdle()
+        rule.onNodeWithTag("clipboard-select-all").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("clipboard-delete-selected").performTouchInput { click() }
+        rule.onNodeWithTag("clipboard-confirm-delete").assertIsDisplayed()
+        rule.onNodeWithText(warning).assertIsDisplayed()
+        rule.onNodeWithTag("clipboard-cancel-delete").performTouchInput { click() }
+        rule.waitForIdle()
+        // 都不在分组：确认框还在，但不再提分组。
+        rule.onNodeWithTag("clipboard-cancel-selection").performClick()
+        rule.runOnIdle { groupState.value = groups.copy(members = emptyMap()) }
+        rule.waitForIdle()
+        rule.onNodeWithTag("clipboard-card:text:11").performTouchInput { longClick() }
+        rule.waitForIdle()
+        rule.onNodeWithTag("clipboard-select-all").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("clipboard-delete-selected").performTouchInput { click() }
+        rule.onNodeWithTag("clipboard-confirm-delete").assertIsDisplayed()
+        rule.onNodeWithText(warning).assertDoesNotExist()
+    }
+
     /** 从分组表单返回：看板直接开在那个分组（不再恢复上次翻到的位置，只带分类）。 */
     @Test fun returnedGroupTabIsVisibleInTheScrollableHeader() {
         rule.setContent { ClipboardGroupTestBoard(360, text, pins, groups, "group:g2") }
         rule.onNodeWithTag("clipboard-filter:group:g2").assertIsSelected().assertIsDisplayed()
         rule.onNodeWithTag("clipboard-card:text:3").assertIsDisplayed()
-        System.getenv("CYIME_RENDER_OUT")?.let { saveBoard(File(it, "clipboard-restored-group.png")) }
     }
 
     // 12-10：同一条旧用例的另一半——长按本来要「弹菜单、不粘贴」。现在是「进入多选、不粘贴」。

@@ -14,6 +14,7 @@ sealed interface CandidateBarState {
         val highlightIndex: Int = 0,
         /** 九键左侧已经选中的拼音（已去掉分隔符，如 "cui"），气泡/拼音行里要按已确认颜色着色（12-18 他）。 */
         val confirmedPinyin: String = "",
+        val auxCodeLeading: Boolean = false,
     ) : CandidateBarState
 
     data class AssociationOnly(
@@ -86,6 +87,7 @@ sealed interface CandidateBarState {
             associationHighlightIndex: Int? = null,
             deletionRecovery: Boolean = false,
             confirmedPinyin: String = "",
+            auxCodeLeading: Boolean = false,
         ): CandidateBarState {
             val hasCandidates = candidates.isNotEmpty()
             val hasAssociations = associationCandidates.isNotEmpty()
@@ -105,6 +107,7 @@ sealed interface CandidateBarState {
                         associationCandidates = associationCandidates,
                         highlightIndex = hardwareHighlightIndex ?: highlightIndex,
                         confirmedPinyin = confirmedPinyin,
+                        auxCodeLeading = auxCodeLeading,
                     )
                 !isComposing && !hasInput && hasAssociations && !hasCandidates ->
                     AssociationOnly(

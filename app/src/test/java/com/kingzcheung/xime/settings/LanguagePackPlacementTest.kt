@@ -40,7 +40,11 @@ class LanguagePackPlacementTest {
     }
 
     @Test fun `名字以语言名开头的下载项都放在「语言」一栏`() {
-        val misplaced = catalog.filter { model -> languageNames.any { model.name.startsWith(it) } && model.category != ModelCategory.LANGUAGE }
+        // 中文手写增强（CyInk-Zh）名字以「中文」开头，但它是手写识别模型、不是语言数据，本来就该在「手写」一栏。
+        val notLanguageData = setOf(com.kingzcheung.xime.handwriting.CyInkZhRecognizer.MODEL_ID)
+        val misplaced = catalog.filter { model ->
+            model.id !in notLanguageData && languageNames.any { model.name.startsWith(it) } && model.category != ModelCategory.LANGUAGE
+        }
             .map { "${it.name}（${it.id}）是语言数据，分类要用 ModelCategory.LANGUAGE 并登记进 LanguagePacks，现在是 ${it.category}" }
         assertTrue(misplaced.joinToString("\n"), misplaced.isEmpty())
     }

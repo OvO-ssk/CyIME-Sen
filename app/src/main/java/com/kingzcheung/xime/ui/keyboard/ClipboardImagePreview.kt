@@ -22,7 +22,7 @@ internal fun ClipboardImagePreview(image: ClipboardImage, modifier: Modifier = M
                                    onLongClick: (() -> Unit)? = null) {
     val images = com.kingzcheung.xime.clipboard.ClipboardImages.getInstance(LocalContext.current)
     val view = LocalView.current
-    Box(modifier.height(36.dp).testTag("clipboard-image-paste")
+    Box(modifier.height(32.dp).testTag("clipboard-image-paste")
         .onGloballyPositioned {
             if (view.isShown && view.windowVisibility == android.view.View.VISIBLE && it.isAttached && it.size.width > 0 && it.size.height > 0)
                 images.markPreviewPresented(image.uri)

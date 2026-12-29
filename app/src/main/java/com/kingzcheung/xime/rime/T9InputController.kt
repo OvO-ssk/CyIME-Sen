@@ -52,6 +52,14 @@ class T9InputController(
         private const val TAG = "T9InputController"
         const val CLEAR_COMPOSITION_ONLY = "clear_composition"
         const val CLEAR_ALL = "clear_all"
+        /** 引擎从几个键起查漏键、按错（candidate_policy.cc 的 RefineOmission）。 */
+        private const val SLIP_DIGITS = 6
+        /** 比这短的多半是一两个词，等停下来再整理；再长的多半是整句，后台一算完就换上。 */
+        private const val SHORT_DIGITS = 12
+        /** 长的编码停这么久先问一次后台算好了没有；没好的话隔多久再问见 [com.kingzcheung.xime.service.OmissionPause.askAgainMs]。 */
+        private const val REFINE_FIRST_MS = 100L
+        /** 一直没算好（模型读不出来）就不再问。 */
+        private const val REFINE_GIVE_UP_MS = 4_000L
 
         /** 普通和展开左栏共用同一份点选目标。6464 的 min 既能精确取前三键，也能由 ming 模糊得到。 */
         internal fun railOptions(
@@ -169,21 +177,8 @@ class T9InputController(
             if (closed) return null
             // 有新输入进来时撤掉尚未执行的补算：它排在单线程 FIFO 队列里，
             // 连续快按（例如连点 5 或 7）时会挡住后面的数字键。
-            if (kind != "t9-refine") cancelPendingRefinement()
             return commands.submit(kind = kind) { if (!closed) block() }
         }
-    }
-
-    @Volatile private var refinementJob: kotlinx.coroutines.Job? = null
-    private var refinementPoll: Runnable? = null
-    private val refinementPause = OmissionPause()
-
-    /** 只在 enqueueLock 内调用；移除待发的轮询并取消尚未开始/正在排队的补算任务。 */
-    private fun cancelPendingRefinement() {
-        refinementJob?.cancel()
-        refinementJob = null
-        refinementPoll?.let(mainHandler::removeCallbacks)
-        refinementPoll = null
     }
 
     private fun enqueueInput(kind: String = "t9-other", block: suspend CoroutineScope.(Long, Long) -> Unit): kotlinx.coroutines.Job? {
@@ -316,7 +311,7 @@ class T9InputController(
             return
         }
         val (finalResult, injections) = InputLatencyTrace.phase(traceId, "candidate-transform") { transformInjections(data.result) }
-        val composition = finalResult.toComposition().also { it.traceEventId = traceId }
+        val composition = finalResult.toComposition().also { it.traceEventId = traceId; it.t9LettersOnly = lettersOnly(data) }
         val gen = uiGeneration.incrementAndGet()
         KeyLatencyProbe.posted(finalResult.inputText.length)
         resultHandler.post {
@@ -330,64 +325,82 @@ class T9InputController(
                 applyCandidates(finalResult, data.panel, data.options)
             }
             KeyLatencyProbe.applied()
-            if (refineWhenIdle && onCompositionRefresh != null)
+            synchronized(pause) { pause.onComposition(finalResult.inputText.length, android.os.SystemClock.uptimeMillis()) }
+            if (refineWhenIdle && onCompositionRefresh != null && !composition.t9LettersOnly)
                 scheduleRefinement(finalResult.engineRevision, gen, admission, epoch, data)
         }
     }
 
-    private fun rawDigitsForSpelling(input: String, panel: LeftPanelInfo) =
-        input.length in 6..32 && panel.selectedPinyin.isEmpty() && !panel.leftLocked &&
-            input.all { it in '2'..'9' } && !hasLongRepeatedDigit(input)
+    /** 一整句都是拂动打的字母、左栏空着：停一下由 ImeSessionController 照字母键盘整理。 */
+    private fun lettersOnly(data: T9RefreshData) =
+        data.panel.state == LeftPanelState.IDLE && com.kingzcheung.xime.service.t9Flicked(data.result.inputText)
 
-    /** 连续按同一个键（555555、777777…）不可能拼出合法拼音，跳过补算，别让它堵住后续按键。 */
-    internal fun hasLongRepeatedDigit(input: String): Boolean {
-        var run = 1
-        for (i in 1 until input.length) {
-            run = if (input[i] == input[i - 1]) run + 1 else 1
-            if (run >= 4) return true
+    private var refinementPoll: Runnable? = null
+    /** 短的编码等人按自己的节奏停下来再整理，打字途中不换首选；只重挑首选的那一步连着慢了就先不做。 */
+    private val pause = com.kingzcheung.xime.service.OmissionPause()
+
+    /** 停顿后引擎再看一遍；不到 [SLIP_DIGITS] 键时只有按前文重挑首选这一件事。 */
+    private fun refinePaused(length: Int, revision: Long, slips: Boolean): Boolean {
+        val started = android.os.SystemClock.uptimeMillis()
+        val wordsOnly = !slips || length < SLIP_DIGITS
+        if (wordsOnly && !synchronized(pause) { pause.withinBudget(length, started) }) return false
+        return (if (slips) rimeEngine.refineOmission(revision) else rimeEngine.refineWords(revision)).also {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (wordsOnly) synchronized(pause) { pause.onRefined(length, now - started, now) }
         }
-        return false
+    }
+
+    /** 停一下后引擎可以再看一遍的输入：六键以上查漏键、按错，再短的只按前面的字重挑首选（引擎自己分）。 */
+    private fun rawDigitsForSpelling(input: String, panel: LeftPanelInfo) =
+        input.length in 1..32 && panel.selectedPinyin.isEmpty() && !panel.leftLocked &&
+            input.all { it in '2'..'9' }
+
+    /**
+     * 停一下后再看一遍。左栏点过读音、按过分词键的（qing'426、94'26）不查漏键和按错，但照样按前面的字重挑首选：
+     * 点了「de」再停下，「评分」后面应是「的哟」，不是「得我」（2026-12-25 以前这一步整个跳过）。
+     */
+    private fun refineWhenPaused(data: T9RefreshData, revision: Long): Boolean {
+        val input = data.result.inputText
+        val slips = rawDigitsForSpelling(input, data.panel)
+        return (slips || input.length in 1..32) && refinePaused(input.length, revision, slips)
     }
 
     private fun scheduleRefinement(revision: Long, generation: Long, admission: Long, epoch: Long,
-                                   data: T9RefreshData, attempt: Int = 0) {
-        synchronized(enqueueLock) { refinementPoll?.let(mainHandler::removeCallbacks) }
-        if (attempt >= 40 || !accepts(admission, epoch) || generation != uiGeneration.get()) return
+                                   data: T9RefreshData, since: Long? = null, afterDelete: Boolean = false) {
+        refinementPoll?.let(mainHandler::removeCallbacks)
+        val now = android.os.SystemClock.uptimeMillis()
+        if (since != null && now - since >= REFINE_GIVE_UP_MS) return
+        if (!accepts(admission, epoch) || generation != uiGeneration.get()) return
         val ownerContext = captureInputContext()
         val poll = Runnable {
-            if (!accepts(admission, epoch) || generation != uiGeneration.get() ||
-                queuedT9Keys.get() > 0 || !refinementPause.withinBudget(data.result.inputText.length,
-                    android.os.SystemClock.uptimeMillis())) return@Runnable
-            synchronized(enqueueLock) {
-                if (closed || generation != uiGeneration.get()) return@Runnable
-                refinementJob = enqueue("t9-refine") {
-                    kotlinx.coroutines.withContext(ownerContext + commandValidity(admission, epoch)) {
-                        if (!accepts(admission, epoch) || generation != uiGeneration.get() ||
-                            queuedT9Keys.get() > 0 || !rimeEngine.isCandidateRevisionCurrent(revision)) return@withContext
-                        val state = rimeEngine.t9RefinementState()
-                        if (state == 1) {
-                            mainHandler.post { scheduleRefinement(revision, generation, admission, epoch, data, attempt + 1) }
-                            return@withContext
-                        }
-                        val started = android.os.SystemClock.uptimeMillis()
-                        val ranked = if (state == 2) rimeEngine.refineQueuedT9Result(revision) else null
-                        val edited = rawDigitsForSpelling(data.result.inputText, data.panel) &&
-                            rimeEngine.refineOmission(ranked?.engineRevision ?: revision)
-                        // 补算变慢时按长度档退避，和 26 键停顿补算用同一套预算，避免连续快按越算越堵。
-                        refinementPause.onRefined(data.result.inputText.length,
-                            android.os.SystemClock.uptimeMillis() - started, android.os.SystemClock.uptimeMillis())
-                        if (edited || ranked != null) {
-                            refreshOnBackground(result = if (edited) null else ranked, admission = admission,
-                                epoch = epoch, refineWhenIdle = false)
-                        }
+            if (!accepts(admission, epoch) || generation != uiGeneration.get()) return@Runnable
+            // 按下先算过、又滑开取消了的键没人来取：手指都抬了就撤掉它，不然一直当成「还在算」，等满 4 秒这一句就不整理了（2026-12-26）。
+            val fingersUp = com.kingzcheung.xime.ui.keyboard.KeyPressOrder.idle
+            enqueue("t9-refine") {
+                kotlinx.coroutines.withContext(ownerContext + commandValidity(admission, epoch)) {
+                    if (!accepts(admission, epoch) || generation != uiGeneration.get() || !rimeEngine.isCandidateRevisionCurrent(revision)) return@withContext
+                    if (fingersUp) rimeEngine.settleAbandonedKey()
+                    val state = rimeEngine.t9RefinementState()
+                    if (state == 1) {
+                        mainHandler.post { scheduleRefinement(revision, generation, admission, epoch, data, since ?: now) }
+                        return@withContext
+                    }
+                    val ranked = if (state == 2) rimeEngine.refineQueuedT9Result(revision) else null
+                    val edited = refineWhenPaused(data, ranked?.engineRevision ?: revision)
+                    if (edited || ranked != null) {
+                        refreshOnBackground(result = if (edited) null else ranked, admission = admission,
+                            epoch = epoch, refineWhenIdle = false)
                     }
                 }
             }
         }
-        synchronized(enqueueLock) {
-            refinementPoll = poll
-            mainHandler.postDelayed(poll, 100)
-        }
+        refinementPoll = poll
+        mainHandler.postDelayed(poll, when {
+            since != null -> synchronized(pause) { pause.askAgainMs(now - since) }
+            // 连着退格的，等退完再整理：退一个换一次首选，看着乱跳。
+            afterDelete || data.result.inputText.length < SHORT_DIGITS -> synchronized(pause) { pause.delayMs() }
+            else -> REFINE_FIRST_MS
+        })
     }
 
     /** 一次 flush 后取回的全部刷新数据（composition 全量 + 左栏面板 + 首音节候选）。 */
@@ -540,6 +553,9 @@ class T9InputController(
         val traceId = InputLatencyTrace.begin()
         // Read before queuing: the engine uses it only if this digit starts a composition.
         val context = leftContext()
+        // 手指按在键的哪里（12-22）：按在两个键缝边上的，引擎也按旁边的键读；「邻键纠错」关着时没有键位，给 null。
+        val touch = com.kingzcheung.xime.keyboard.LiveTouch.entryFor(digit[0], use = true,
+            com.kingzcheung.xime.keyboard.LiveMergedKeys.nine)
         KeyLatencyProbe.fired("t9")
         enqueueT9Key("t9-digit") { admission, epoch ->
             KeyLatencyProbe.started()
@@ -550,7 +566,7 @@ class T9InputController(
                     return@enqueueT9Key
                 }
                 val transaction = InputLatencyTrace.phase(traceId, "engine-jni-flush") {
-                    rimeEngine.processQueuedT9KeyAndGetResult(code, context)
+                    rimeEngine.processQueuedT9KeyAndGetResult(code, context, touch)
                 }
                 if (transaction == null) InputLatencyTrace.finish(traceId, "engine-unavailable")
                 else refreshOnBackground(traceId, transaction.state, admission, epoch)
@@ -668,7 +684,7 @@ class T9InputController(
         val undoneCount = transaction.undoneSegments
         val data = fetchAll(transaction.state) ?: return
         val (finalResult, injections) = transformInjections(data.result)
-        val composition = finalResult.toComposition()
+        val composition = finalResult.toComposition().also { it.t9LettersOnly = lettersOnly(data) }
         val deleteResult = if (t9DeleteConsumed(transaction.state.processed, undoneCount, transaction.composingBefore))
             DeleteResult.DELETED else DeleteResult.NOT_CONSUMED
         if (deleteResult == DeleteResult.DELETED) hold?.allowsDeletion(imeContent = true)
@@ -683,6 +699,11 @@ class T9InputController(
             if (gen == uiGeneration.get()) {
                 onCompositionRefresh?.invoke(composition, injections)
                 applyCandidates(finalResult, data.panel, data.options)
+                // 退格以后停下来看，和打完一个键停下来一样要整理（2026-12-26）。以前只有打数字才排，多打了一个键再退掉，
+                // 停多久首选都是没挑过的那句。
+                synchronized(pause) { pause.onComposition(finalResult.inputText.length, android.os.SystemClock.uptimeMillis()) }
+                if (onCompositionRefresh != null && finalResult.inputText.isNotEmpty() && !composition.t9LettersOnly)
+                    scheduleRefinement(finalResult.engineRevision, gen, admission, epoch, data, afterDelete = true)
             }
             if (deleteResult != DeleteResult.NOT_CONSUMED ||
                 (onUnconsumedDelete == null && hold?.allowsDeletion(imeContent = false) != false)) {
@@ -719,8 +740,14 @@ class T9InputController(
      * 右侧候选直接提交上屏：不经过消耗算法，清空缓冲区并进入空闲状态。
      * 用于 emoji/符号等无拼音注释的候选词，RIME 引擎已匹配输入序列到候选词，
      * T9 控制器无需做音节级消费计算。
+     * 表情只对应前一段编码时（打「你好世界」点 👋）不走这里：照选「你好」那样用掉前一段，剩下的数字接着选。
      */
-    suspend fun onRightCandidateSelectedByDirectCommit(revision: Long): Boolean? = commands.execute("t9-select") {
+    suspend fun onRightCandidateSelectedByDirectCommit(text: String?, length: Int, revision: Long): Boolean? =
+        if (!text.isNullOrEmpty() && commands.execute("t9-select") { rimeEngine.t9LeavesDigits(text, revision) })
+            onRightCandidateSelected("", text, length, revision)
+        else commitDirectly(revision)
+
+    private suspend fun commitDirectly(revision: Long): Boolean? = commands.execute("t9-select") {
         val admission = inputAdmissionTicket() ?: return@execute null
         val epoch = inputEpoch.get()
         kotlinx.coroutines.withContext(Dispatchers.Main) {

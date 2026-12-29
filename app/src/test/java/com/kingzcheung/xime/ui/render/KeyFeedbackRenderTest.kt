@@ -57,7 +57,8 @@ class KeyFeedbackRenderTest {
                 }
             }
         }
-        val key = rule.onNodeWithText("A", useUnmergedTree = true)
+        // 预览键是 Q/W/E（上游 1.16.14 把原来的 A/あ/123 换成 Q/W/E 迷你键盘）。
+        val key = rule.onNodeWithText("Q", useUnmergedTree = true)
         fun frame(name: String): Bitmap {
             rule.waitForIdle()
             val rect = key.fetchSemanticsNode().boundsInWindow
