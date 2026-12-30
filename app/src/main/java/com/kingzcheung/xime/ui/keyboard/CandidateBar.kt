@@ -2652,10 +2652,12 @@ private fun PreeditPreview(text: String, visuals: CandidateBarVisuals, onEdit: (
     }
     val glass = LocalKeyboardInputPreferences.current.frostedGlass.normalized()
     if (floatingPreeditBlurBehind(glass)) {
-        // 气泡底色块就是文字这一圈（12-18 起不再留上下 6dp 空），圆角 4dp 随气泡大小缩放（见下面 PreeditLabel）。
+        // 气泡底色块就是文字这一圈（12-18 起不再留上下 6dp 空），圆角随气泡大小缩放（见下面 PreeditLabel）；
+        // 胶囊主题气泡圆角是 12dp，模糊底窗的圆角要跟它一致，不然四角露方。
         // 气泡位置只在模糊那里读（见 [PreeditBubbleBlurAt]）：这里读的话，气泡每键变宽都会让这一层连同弹窗再重组、再画一帧。
+        val bubbleCorner = if (com.kingzcheung.xime.ui.theme.currentThemeLook()?.candidatePillShape == true) 12.dp else 4.dp
         PreeditBubbleBlurAt({ bubbleBounds.value },
-            glass.blurRadiusDp, with(density) { (4.dp * bubbleScale).toPx() }, hidden)
+            glass.blurRadiusDp, with(density) { (bubbleCorner * bubbleScale).toPx() }, hidden)
     }
     val origin = LocalPreeditOrigin.current
     val fontSp = PreeditStyle.FontSize.value * bubbleScale
@@ -3208,14 +3210,15 @@ internal fun PreeditLabel(text: String, visuals: CandidateBarVisuals,
     val pillPreedit = themeLook?.candidatePillShape == true
     val background = if (visuals.preeditBackgroundColor != Color.Unspecified) visuals.preeditBackgroundColor
         else if (visuals.textColor.luminance() > 0.5f) Color(0xFF2D2F31) else Color(0xFFFAFAFA)
-    // 气泡底色按图贴住文字（12-18 他）：不再强制 32dp 最小高和上下留白；12-18 晚再收紧一层：
-    // 行高压到字号的 1.15 倍（原先用 1.35 倍再加文字上下 4dp），上下只留 1dp，刚好略微超出拼音和文字。
-    // 圆角 4dp、内边距都随气泡大小缩放。
+    // 气泡底色按图贴住文字（12-18 他）：行高压到字号的 1.15 倍（原先用 1.35 倍再加文字上下 4dp）。
+    // 圆角、内边距、最小高都随气泡大小缩放（12-30 修：合并上游 1.16.14 时这里取的是固定 dp 版本，
+    // 只剩里面的字号跟着 scale 缩，气泡本身不动，调「气泡大小」只有拼音变小）；胶囊主题的圆角/边距一起缩。
+    // 最小高 32dp 是上游 1.16.14 给实底气泡定的（胶囊样式靠它撑起来），也按比例缩。
     val surface = solidBackground?.let {
-        Modifier.heightIn(min = PreeditStyle.SurfaceHeight)
-            .clip(RoundedCornerShape(if (pillPreedit) 12.dp else 4.dp))
+        Modifier.heightIn(min = PreeditStyle.SurfaceHeight * scale)
+            .clip(RoundedCornerShape((if (pillPreedit) 12.dp else 4.dp) * scale))
             .background(it)
-            .padding(horizontal = if (pillPreedit) 12.dp else 8.dp)
+            .padding(horizontal = (if (pillPreedit) 12.dp else 8.dp) * scale)
     } ?: Modifier.preeditSurface(background)
     val basePreeditText = if (pillPreedit && visuals.selectedTextColor != Color.Unspecified) visuals.selectedTextColor else visuals.textColor
     val textColor = solidBackground?.let { readableThemeText(basePreeditText, it.copy(alpha = 1f)) }
