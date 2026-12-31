@@ -46,13 +46,11 @@ class CorrectionSeparatorTest {
 
     @Before fun setUp() {
         SettingsPreferences.setPreeditSeparatorApostrophe(context, false)
-        SettingsPreferences.setCandidateCommentMode(context, CandidateCommentMode.SHOW)
         KeyboardThemes.initFromConfig(context)
     }
 
     @After fun tearDown() {
         SettingsPreferences.setPreeditSeparatorApostrophe(context, false)
-        SettingsPreferences.setCandidateCommentMode(context, CandidateCommentMode.AUTO)
     }
 
     @Test fun correctionReadingKeepsApostropheSeparator() {

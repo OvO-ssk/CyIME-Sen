@@ -1845,7 +1845,8 @@ private val CorrectionRed = Color(0xFFE53935)
 
 /** 纠错候选的拼音只显示改正后的读音（所打字母已在输入框里），改动的字母标红：补上的、换成的、对调的；多打的不再显示。 */
 internal fun correctionAnnotatedString(marks: String, plain: Color,
-    fullScheme: com.kingzcheung.xime.settings.DoublePinyinScheme? = null): androidx.compose.ui.text.AnnotatedString =
+    fullScheme: com.kingzcheung.xime.settings.DoublePinyinScheme? = null,
+    separator: Char = ' '): androidx.compose.ui.text.AnnotatedString =
     androidx.compose.ui.text.buildAnnotatedString {
         val keep = androidx.compose.ui.text.SpanStyle(color = plain)
         val changed = androidx.compose.ui.text.SpanStyle(color = CorrectionRed)
@@ -1857,7 +1858,7 @@ internal fun correctionAnnotatedString(marks: String, plain: Color,
             is com.kingzcheung.xime.rime.CorrectionMark.Missing -> withStyle(changed) { append(mark.letter) }
             is com.kingzcheung.xime.rime.CorrectionMark.Replace -> withStyle(changed) { append(mark.correct) }
             is com.kingzcheung.xime.rime.CorrectionMark.Swap -> withStyle(changed) { append(mark.correct) }
-            com.kingzcheung.xime.rime.CorrectionMark.Gap -> withStyle(keep) { append(' ') }
+            com.kingzcheung.xime.rime.CorrectionMark.Gap -> withStyle(keep) { append(separator) }
         }
     }
 
