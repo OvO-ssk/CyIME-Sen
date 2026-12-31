@@ -4,6 +4,22 @@
   <a href="README.en.md">English</a> · <a href="README.zh-TW.md">繁體中文</a>
 </p>
 
+## 分支特性一览（置顶）
+
+本仓库是 CyIME-Sen 个人分支；各分支分工如下，日常装机出包用 `mix`：
+
+| 分支 | 定位与特性 |
+| --- | --- |
+| `main` | 上游主线基线，个人改动不直接推此分支 |
+| `mix` | **集成／出包分支**：已同步上游 1.16.14，合入 `feat/misc`、`feat/clipboard`、`fangsougou`、`feat/size` 的改动；含仿搜狗连点 5/7 卡顿修复、九键单键不邻键纠错、气泡大小整体缩放、纠错读音跟随「拼音分隔符」等修复 |
+| `feat/misc` | 拼音显示与杂项：气泡大小整体缩放与回归用例、纠错读音分隔符跟随「拼音分隔符」、字顶显示并入 `PREEDIT_STYLE`、九键单键不邻键纠错与 5/7 连点卡顿修复、九键下滑全选复制／剪切、符号编辑页配置加载修复 |
+| `feat/clipboard` | 剪贴板：分词跨次滑动异或选消、懒加载词块与后台按字拆分、紧凑行布局、收藏仅保留内置分组、翻译拨到离线库 |
+| `fangsougou` | 仿搜狗交互：连续符号开关与九键侧栏符号、九键下滑全选复制／剪切、符号编辑与语音条测试修复，布局改用 main |
+| `feat/size` | 体积与发行优化：模型去重失败回退符号链接、剪贴板分词索引 v2、清理死代码与 `libcylm.so`、包名 `com.cyletix.cyime.sen`／应用名 CyIME-Sen |
+| `feat/t9-raw-word` | 实验分支：九键自造词记忆与前缀召回（默认关闭，暂不推送） |
+
+> 其余远端分支（`feature/my-legacy-mods`、`feature/t9-swipe-shortcuts`、`pr/t9-raw-word-memory`）为历史／实验留档。
+
 **CyIME** 是 Cyletix 开发的 Android 输入法，基于 [Rime](https://rime.im/) 引擎，fork自Xime。中文拼音九键双拼五笔笔画仓颉注音英日西俄法德意越，离线语音手写拍照OCR识别，另有给听障人士用的实时字幕。
 
 ## 目标
